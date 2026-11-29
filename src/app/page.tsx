@@ -11,15 +11,16 @@ import {
   Search, 
   Plus, 
   Trash2, 
-  Users, 
-  ShieldCheck, 
   CheckCircle2, 
   XCircle, 
   Sparkles, 
   X,
   Target,
   ShoppingBag,
-  CircleDollarSign,
+  DollarSign,
+  MousePointer,
+  Eye,
+  RefreshCw,
   UserPlus
 } from "lucide-react";
 import { 
@@ -56,20 +57,20 @@ export default function DashboardPage() {
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("act_1778751136912169");
   const [activeTab, setActiveTab] = useState<"dashboard" | "clients">("dashboard");
 
-  // Estados de Login
+  // Login States
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginRole, setLoginRole] = useState<"ADMIN" | "CLIENT">("ADMIN");
   const [loginCompanyId, setLoginCompanyId] = useState("act_1778751136912169");
 
-  // Dados
+  // Metrics States
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState<MetricSummary | null>(null);
   const [dailyData, setDailyData] = useState<DailyInsight[]>([]);
   const [campaigns, setCampaigns] = useState<(CampaignInsight & { hasSales?: boolean })[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
 
-  // Modal Criar Campanha (Admin)
+  // Admin Modals
   const [isCampModalOpen, setIsCampModalOpen] = useState(false);
   const [newCampName, setNewCampName] = useState("");
   const [newCampSpend, setNewCampSpend] = useState("");
@@ -78,7 +79,6 @@ export default function DashboardPage() {
   const [newCampLeads, setNewCampLeads] = useState("");
   const [newCampObjective, setNewCampObjective] = useState("OUTCOME_SALES");
 
-  // Modal Criar Perfil de Cliente (Admin)
   const [isClientModalOpen, setIsClientModalOpen] = useState(false);
   const [newClientName, setNewClientName] = useState("");
   const [newClientEmail, setNewClientEmail] = useState("");
@@ -189,7 +189,7 @@ export default function DashboardPage() {
       setNewClientPassword("");
       setIsClientModalOpen(false);
       await loadData();
-      alert("Perfil de acesso do cliente criado com sucesso!");
+      alert("Acesso do cliente criado com sucesso!");
     } catch (e) {
       console.error(e);
     }
@@ -197,7 +197,7 @@ export default function DashboardPage() {
 
   const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const email = loginEmail.trim() || (loginRole === "ADMIN" ? "gestor@agencia.com" : "cliente@empresa.com");
+    const email = loginEmail.trim() || (loginRole === "ADMIN" ? "dono@sistema.com" : "cliente@empresa.com");
     login(email, loginRole, loginCompanyId);
   };
 
@@ -209,14 +209,23 @@ export default function DashboardPage() {
     return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(val);
   };
 
+  // Traqueamento e Estatísticas
+  const activeCount = campaigns.filter((c) => c.status === "ACTIVE").length;
+  const soldCount = campaigns.filter((c) => c.purchases > 0 || c.revenue > 0).length;
+  const notSoldCount = campaigns.length - soldCount;
+
+  const filteredCampaigns = campaigns.filter((c) =>
+    c.name.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
   // -------------------------------------------------------------
-  // TELA DE LOGIN
+  // TELA DE LOGIN DARK GLASS
   // -------------------------------------------------------------
   if (!user) {
     return (
-      <div className="min-h-screen bg-[#000000] text-[#f5f5f7] flex items-center justify-center p-6 relative overflow-hidden font-sans">
-        <div className="absolute top-1/4 left-1/3 w-96 h-96 bg-blue-500/10 rounded-full blur-[140px] pointer-events-none"></div>
-        <div className="absolute bottom-1/4 right-1/3 w-96 h-96 bg-purple-500/10 rounded-full blur-[140px] pointer-events-none"></div>
+      <div className="min-h-screen bg-[#070709] text-[#f5f5f7] flex items-center justify-center p-6 relative overflow-hidden font-sans">
+        <div className="absolute top-1/4 left-1/3 w-96 h-96 bg-blue-600/10 rounded-full blur-[140px] pointer-events-none"></div>
+        <div className="absolute bottom-1/4 right-1/3 w-96 h-96 bg-emerald-600/10 rounded-full blur-[140px] pointer-events-none"></div>
 
         <div className="w-full max-w-md apple-liquid-glass rounded-[32px] p-8 space-y-6 relative z-10">
           <div className="text-center space-y-2">
@@ -224,7 +233,7 @@ export default function DashboardPage() {
               <Sparkles className="w-6 h-6 text-white" />
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-white">VisualizarTudo</h1>
-            <p className="text-xs text-[#a1a1a6]">Hub de Inteligência & Traqueamento Meta Ads</p>
+            <p className="text-xs text-[#a1a1a6]">Hub de Traqueamento & Performance Meta Ads</p>
           </div>
 
           <form onSubmit={handleLoginSubmit} className="space-y-4">
@@ -300,20 +309,14 @@ export default function DashboardPage() {
     );
   }
 
-  // Estatísticas de Campanhas (Ativas, Vendeu, Não Vendeu)
-  const activeCount = campaigns.filter((c) => c.status === "ACTIVE").length;
-  const soldCount = campaigns.filter((c) => c.purchases > 0 || c.revenue > 0).length;
-  const notSoldCount = campaigns.length - soldCount;
-
-  const filteredCampaigns = campaigns.filter((c) =>
-    c.name.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
+  // -------------------------------------------------------------
+  // PAINEL DE PERFORMANCE LIMPO (SEM FOTOS, FOCO 100% EM ADS)
+  // -------------------------------------------------------------
   return (
-    <div className="min-h-screen bg-black text-[#f5f5f7] flex flex-col font-sans selection:bg-white/20">
-      {/* Luz de Fundo */}
-      <div className="fixed top-0 left-1/4 w-[600px] h-[400px] bg-blue-500/10 rounded-full blur-[140px] pointer-events-none -z-10"></div>
-      <div className="fixed bottom-10 right-1/4 w-[600px] h-[400px] bg-purple-500/10 rounded-full blur-[140px] pointer-events-none -z-10"></div>
+    <div className="min-h-screen bg-[#070709] text-[#f5f5f7] flex flex-col font-sans selection:bg-white/20">
+      {/* Luz Ambiente Sutil */}
+      <div className="fixed top-0 left-1/3 w-[500px] h-[300px] bg-blue-600/10 rounded-full blur-[140px] pointer-events-none -z-10"></div>
+      <div className="fixed bottom-10 right-1/3 w-[500px] h-[300px] bg-emerald-600/10 rounded-full blur-[140px] pointer-events-none -z-10"></div>
 
       {/* Floating Glass Island Header */}
       <header className="sticky top-4 z-40 px-6">
@@ -334,7 +337,7 @@ export default function DashboardPage() {
                     activeTab === "dashboard" ? "bg-white/15 text-white font-semibold" : "text-[#a1a1a6]"
                   }`}
                 >
-                  Dashboard BM
+                  Métricas de Anúncios
                 </button>
                 <button
                   onClick={() => setActiveTab("clients")}
@@ -342,14 +345,13 @@ export default function DashboardPage() {
                     activeTab === "clients" ? "bg-white/15 text-white font-semibold" : "text-[#a1a1a6]"
                   }`}
                 >
-                  Perfis de Clientes
+                  Gerenciar Clientes
                 </button>
               </div>
             )}
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Ações Rápidas do Dono */}
             {user.role === "ADMIN" && (
               <>
                 <button
@@ -357,7 +359,7 @@ export default function DashboardPage() {
                   className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full apple-pill-glass text-xs font-semibold hover:bg-white/10 transition"
                 >
                   <UserPlus className="w-3.5 h-3.5 text-blue-400" />
-                  Criar Perfil Cliente
+                  Novo Cliente
                 </button>
                 <button
                   onClick={() => setIsCampModalOpen(true)}
@@ -372,7 +374,7 @@ export default function DashboardPage() {
             <div className="flex items-center gap-2 pl-2 border-l border-white/15">
               <div className="text-right hidden sm:block">
                 <p className="text-xs font-bold text-white">{user.name}</p>
-                <p className="text-[10px] text-[#a1a1a6]">{user.role === "ADMIN" ? "👑 Painel do Dono" : "🏢 Empresa Cliente"}</p>
+                <p className="text-[10px] text-[#a1a1a6]">{user.role === "ADMIN" ? "👑 Dono / Gestor" : "🏢 Empresa Cliente"}</p>
               </div>
               <button
                 onClick={logout}
@@ -394,7 +396,7 @@ export default function DashboardPage() {
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-2">
               <div className="space-y-1">
                 <span className="text-xs uppercase font-semibold tracking-widest text-[#a1a1a6]">
-                  {user.role === "ADMIN" ? "Gerenciamento Oficial de BMs" : "Visualização de Resultados da Empresa"}
+                  {user.role === "ADMIN" ? "Painel de Traqueamento do Dono" : "Relatório Oficial de Resultados"}
                 </span>
                 <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight text-white flex items-center gap-3">
                   {user.role === "ADMIN" ? (
@@ -417,11 +419,11 @@ export default function DashboardPage() {
                   )}
                 </h1>
                 <p className="text-xs text-[#a1a1a6]">
-                  Conta Meta: <code className="text-white font-mono">{currentCompany.adAccountId}</code> • Sincronizado ao vivo
+                  Conta Meta Ads: <code className="text-white font-mono">{currentCompany.adAccountId}</code> • Sincronizado ao vivo
                 </p>
               </div>
 
-              {/* Indicadores de Traqueamento & Status (Ativas / Vendeu / Não Vendeu) */}
+              {/* Status de Traqueamento (Ativas / Vendeu / Não Vendeu) */}
               <div className="flex flex-wrap items-center gap-2">
                 <div className="px-3.5 py-1.5 rounded-full apple-pill-glass text-xs text-white flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -435,60 +437,141 @@ export default function DashboardPage() {
                   <XCircle className="w-3.5 h-3.5 text-rose-400" />
                   <span className="font-bold">{notSoldCount}</span> Não Vendeu
                 </div>
+                <button
+                  onClick={loadData}
+                  className="p-2 rounded-full apple-pill-glass text-[#a1a1a6] hover:text-white transition"
+                  title="Atualizar dados da BM"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-blue-400" : ""}`} />
+                </button>
               </div>
             </div>
 
-            {/* Bento Grid Principal */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="apple-liquid-glass rounded-[28px] p-7 flex flex-col justify-between min-h-[220px] md:col-span-2">
+            {/* 4 CARDS DE TRAQUEAMENTO PURO */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Investimento */}
+              <div className="apple-liquid-glass rounded-[24px] p-6 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs uppercase tracking-wider text-[#a1a1a6] font-semibold">Faturamento Total Gerado</span>
-                  <div className="w-10 h-10 rounded-full apple-pill-glass flex items-center justify-center">
-                    <TrendingUp className="w-5 h-5 text-emerald-400" />
+                  <span className="text-xs uppercase tracking-wider text-[#a1a1a6] font-semibold">Gasto Total</span>
+                  <div className="w-8 h-8 rounded-full apple-pill-glass flex items-center justify-center">
+                    <DollarSign className="w-4 h-4 text-white" />
                   </div>
                 </div>
-                <div className="my-3">
-                  <div className="text-4xl md:text-5xl font-black tracking-tight text-white">
-                    {summary ? formatCurrency(summary.revenue) : "R$ 0"}
-                  </div>
-                  <p className="text-xs text-[#a1a1a6] mt-1.5">
-                    <span className="text-emerald-400 font-bold">+{summary?.purchases || 0} compras</span> e <span className="text-blue-400 font-bold">+{summary?.leads || 0} leads</span> traqueados
-                  </p>
+                <div className="text-3xl font-black tracking-tight text-white">
+                  {summary ? formatCurrencyDecimals(summary.spend) : "R$ 0,00"}
                 </div>
-                <div className="pt-3 border-t border-white/10 flex items-center justify-between text-xs text-[#a1a1a6]">
-                  <span>Retorno sobre Investimento (ROAS)</span>
-                  <span className="text-white font-extrabold text-sm">{summary?.roas ? `${summary.roas}x` : "0.0x"}</span>
-                </div>
+                <p className="text-[11px] text-[#a1a1a6]">
+                  CPM: <span className="text-white font-semibold">{formatCurrencyDecimals(summary?.cpm || 0)}</span>
+                </p>
               </div>
 
-              <div className="apple-liquid-glass rounded-[28px] p-7 flex flex-col justify-between min-h-[220px]">
+              {/* Faturamento */}
+              <div className="apple-liquid-glass rounded-[24px] p-6 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs uppercase tracking-wider text-[#a1a1a6] font-semibold">Total Investido</span>
-                  <div className="w-10 h-10 rounded-full apple-pill-glass flex items-center justify-center">
-                    <BarChart3 className="w-5 h-5 text-white" />
+                  <span className="text-xs uppercase tracking-wider text-[#a1a1a6] font-semibold">Faturamento Gerado</span>
+                  <div className="w-8 h-8 rounded-full apple-pill-glass flex items-center justify-center">
+                    <TrendingUp className="w-4 h-4 text-emerald-400" />
                   </div>
                 </div>
-                <div className="my-3">
-                  <div className="text-3xl md:text-4xl font-black tracking-tight text-white">
-                    {summary ? formatCurrencyDecimals(summary.spend) : "R$ 0,00"}
+                <div className="text-3xl font-black tracking-tight text-emerald-400">
+                  {summary ? formatCurrency(summary.revenue) : "R$ 0"}
+                </div>
+                <p className="text-[11px] text-[#a1a1a6]">
+                  Vendas: <span className="text-emerald-400 font-semibold">+{summary?.purchases || 0} compras</span>
+                </p>
+              </div>
+
+              {/* ROAS */}
+              <div className="apple-liquid-glass rounded-[24px] p-6 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs uppercase tracking-wider text-[#a1a1a6] font-semibold">ROAS (Retorno)</span>
+                  <div className="w-8 h-8 rounded-full apple-pill-glass flex items-center justify-center">
+                    <ArrowUpRight className="w-4 h-4 text-blue-400" />
                   </div>
-                  <p className="text-xs text-[#a1a1a6] mt-1.5">
-                    CPC: <span className="text-white font-bold">{formatCurrencyDecimals(summary?.cpc || 0)}</span> • CPM: <span className="text-white font-bold">{formatCurrencyDecimals(summary?.cpm || 0)}</span>
-                  </p>
                 </div>
-                <div className="pt-3 border-t border-white/10 flex items-center justify-between text-xs text-[#a1a1a6]">
-                  <span>Cliques no Anúncio</span>
-                  <span className="text-white font-extrabold text-sm">{summary?.clicks.toLocaleString("pt-BR")}</span>
+                <div className="text-3xl font-black tracking-tight text-blue-400">
+                  {summary?.roas ? `${summary.roas}x` : "0.0x"}
                 </div>
+                <p className="text-[11px] text-[#a1a1a6]">
+                  Retorno por R$ 1,00 gasto
+                </p>
+              </div>
+
+              {/* Cliques e Leads */}
+              <div className="apple-liquid-glass rounded-[24px] p-6 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs uppercase tracking-wider text-[#a1a1a6] font-semibold">Leads & Cliques</span>
+                  <div className="w-8 h-8 rounded-full apple-pill-glass flex items-center justify-center">
+                    <MousePointer className="w-4 h-4 text-purple-400" />
+                  </div>
+                </div>
+                <div className="text-3xl font-black tracking-tight text-white">
+                  {summary ? summary.clicks.toLocaleString("pt-BR") : 0}
+                </div>
+                <p className="text-[11px] text-[#a1a1a6]">
+                  <span className="text-blue-300 font-bold">{summary?.leads || 0} leads</span> • CPC: <span className="text-white font-semibold">{formatCurrencyDecimals(summary?.cpc || 0)}</span>
+                </p>
               </div>
             </div>
 
-            {/* Tabela de Campanhas com Status "Vendeu / Não Vendeu" */}
+            {/* GRÁFICO DIÁRIO DE TRAQUEAMENTO */}
+            <div className="apple-liquid-glass rounded-[28px] p-7 space-y-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-lg font-bold text-white tracking-tight">Evolução do Investimento vs Faturamento</h2>
+                  <p className="text-xs text-[#a1a1a6]">Acompanhamento dia a dia da conta de anúncios</p>
+                </div>
+                <div className="flex items-center gap-4 text-xs font-semibold">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                    <span className="text-white">Faturamento</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#f43f5e]"></span>
+                    <span className="text-[#a1a1a6]">Gasto</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="h-60 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={dailyData} margin={{ top: 10, right: 10, left: -25, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="chartGreen" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#10b981" stopOpacity={0.35} />
+                        <stop offset="100%" stopColor="#10b981" stopOpacity={0} />
+                      </linearGradient>
+                      <linearGradient id="chartRose" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#f43f5e" stopOpacity={0.25} />
+                        <stop offset="100%" stopColor="#f43f5e" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                    <XAxis dataKey="date" stroke="#888" fontSize={11} tickLine={false} tickFormatter={(val) => val.slice(8, 10)} />
+                    <YAxis stroke="#888" fontSize={11} tickLine={false} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "rgba(15, 15, 20, 0.95)",
+                        backdropFilter: "blur(20px)",
+                        border: "1px solid rgba(255,255,255,0.15)",
+                        borderRadius: "1rem",
+                        fontSize: "0.8rem",
+                      }}
+                      formatter={(val: any) => formatCurrencyDecimals(Number(val))}
+                    />
+                    <Area type="monotone" dataKey="revenue" name="Faturamento" stroke="#10b981" strokeWidth={2.5} fillOpacity={1} fill="url(#chartGreen)" />
+                    <Area type="monotone" dataKey="spend" name="Gasto" stroke="#f43f5e" strokeWidth={2} fillOpacity={1} fill="url(#chartRose)" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            {/* TABELA DE TRAQUEAMENTO: TODAS AS CAMPANHAS */}
             <div className="apple-liquid-glass rounded-[28px] overflow-hidden">
               <div className="p-6 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-lg font-bold tracking-tight text-white">Campanhas & Traqueamento Detalhado</h2>
-                  <p className="text-xs text-[#a1a1a6]">Acompanhe o gasto, retorno e se a campanha converteu vendas</p>
+                  <h2 className="text-lg font-bold tracking-tight text-white">Traqueamento por Campanha</h2>
+                  <p className="text-xs text-[#a1a1a6]">Status em tempo real: se converteu compras, leads gerados e custo por resultado</p>
                 </div>
 
                 <div className="relative">
@@ -509,18 +592,18 @@ export default function DashboardPage() {
                     <tr>
                       <th className="py-4 px-6 font-semibold">Campanha</th>
                       <th className="py-4 px-6 font-semibold">Status</th>
-                      <th className="py-4 px-6 font-semibold text-center">Converteu?</th>
-                      <th className="py-4 px-6 font-semibold text-right">Gasto</th>
+                      <th className="py-4 px-6 font-semibold text-center">Converteu Vendas?</th>
+                      <th className="py-4 px-6 font-semibold text-right">Investimento</th>
                       <th className="py-4 px-6 font-semibold text-right">Faturamento</th>
                       <th className="py-4 px-6 font-semibold text-right">ROAS</th>
-                      <th className="py-4 px-6 font-semibold text-right">Leads / Vendas</th>
+                      <th className="py-4 px-6 font-semibold text-right">Leads / Compras</th>
                       {user.role === "ADMIN" && <th className="py-4 px-6 font-semibold text-right">Ação</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/5">
                     {filteredCampaigns.map((camp) => (
                       <tr key={camp.id} className="hover:bg-white/[0.04] transition">
-                        <td className="py-4 px-6 font-medium text-white max-w-xs truncate">{camp.name}</td>
+                        <td className="py-4 px-6 font-semibold text-white max-w-xs truncate">{camp.name}</td>
                         <td className="py-4 px-6">
                           <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-semibold border ${
                             camp.status === "ACTIVE"
@@ -544,7 +627,7 @@ export default function DashboardPage() {
                         </td>
                         <td className="py-4 px-6 text-right font-medium text-white">{formatCurrencyDecimals(camp.spend)}</td>
                         <td className="py-4 px-6 text-right font-bold text-emerald-400">{formatCurrencyDecimals(camp.revenue)}</td>
-                        <td className="py-4 px-6 text-right font-extrabold text-blue-400">{camp.roas ? `${camp.roas}x` : "-"}</td>
+                        <td className="py-4 px-6 text-right font-black text-blue-400">{camp.roas ? `${camp.roas}x` : "-"}</td>
                         <td className="py-4 px-6 text-right text-white">
                           {camp.purchases > 0 ? `${camp.purchases} compras` : camp.leads > 0 ? `${camp.leads} leads` : "-"}
                         </td>
@@ -552,7 +635,7 @@ export default function DashboardPage() {
                           <td className="py-4 px-6 text-right">
                             <button
                               onClick={() => handleDeleteCampaign(camp.id, camp.name)}
-                              title="Excluir do Painel"
+                              title="Remover"
                               className="p-1.5 text-[#a1a1a6] hover:text-rose-400 rounded-lg hover:bg-white/10 transition"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -567,12 +650,12 @@ export default function DashboardPage() {
             </div>
           </>
         ) : (
-          /* MÓDULO EXCLUSIVO DO DONO: GERENCIAR CLIENTES E LOGINS */
+          /* MÓDULO EXCLUSIVO DO DONO: CLIENTES */
           <div className="apple-liquid-glass rounded-[28px] p-8 space-y-6">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-xl font-bold text-white">Perfis de Acesso dos Clientes</h2>
-                <p className="text-xs text-[#a1a1a6]">Crie e gerencie os acessos das empresas atendidas para elas visualizarem o traqueamento</p>
+                <p className="text-xs text-[#a1a1a6]">Crie e gerencie os logins das empresas para que elas vejam apenas o traqueamento da sua respectiva conta</p>
               </div>
               <button
                 onClick={() => setIsClientModalOpen(true)}
@@ -587,7 +670,7 @@ export default function DashboardPage() {
                 <div key={idx} className="apple-pill-glass rounded-2xl p-5 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-sm text-white">{client.name}</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-semibold">Cliente Ativo</span>
+                    <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-bold">Cliente Ativo</span>
                   </div>
                   <p className="text-xs text-[#a1a1a6]">E-mail de Login: <strong className="text-white">{client.email}</strong></p>
                   <p className="text-xs text-[#a1a1a6]">Conta Vinculada: <code className="text-white font-mono">{client.companyId}</code></p>
@@ -627,7 +710,7 @@ export default function DashboardPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-[11px] uppercase tracking-wider text-[#a1a1a6] font-medium">Investimento (R$)</label>
+                  <label className="text-[11px] uppercase tracking-wider text-[#a1a1a6] font-medium">Gasto / Investimento (R$)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -638,7 +721,7 @@ export default function DashboardPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] uppercase tracking-wider text-[#a1a1a6] font-medium">Faturamento (R$)</label>
+                  <label className="text-[11px] uppercase tracking-wider text-[#a1a1a6] font-medium">Faturamento Estimado (R$)</label>
                   <input
                     type="number"
                     step="0.01"
