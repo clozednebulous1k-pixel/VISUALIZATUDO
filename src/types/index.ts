@@ -1,0 +1,45 @@
+export type UserRole = "ADMIN" | "CLIENT";
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  name: string;
+  role: UserRole;
+  companyId?: string; // Obrigatório se role === "CLIENT"
+  createdAt: string;
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  document?: string; // CNPJ / CPF
+  adAccountId: string; // Ex: act_123456789
+  adAccountName?: string;
+  businessManagerId?: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface MetricSummary {
+  spend: number;
+  revenue: number;
+  roas: number;
+  purchases: number;
+  leads: number;
+  clicks: number;
+  impressions: number;
+  cpc: number;
+  cpm: number;
+  ctr: number;
+}
+
+export interface DailyInsight extends MetricSummary {
+  date: string;
+}
+
+export interface CampaignInsight extends MetricSummary {
+  id: string;
+  name: string;
+  status: "ACTIVE" | "PAUSED" | "ARCHIVED" | string;
+  objective?: string;
+}
