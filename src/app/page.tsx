@@ -29,36 +29,29 @@ import { MetricSummary, CampaignInsight, DailyInsight, Company } from "@/types";
 export default function DashboardPage() {
   const { user, login, logout } = useAuth();
 
-  const [companies] = useState<Company[]>([
+  const [companies, setCompanies] = useState<Company[]>([
     {
-      id: "comp_1",
-      name: "Alpha Studio & E-commerce",
-      adAccountId: "act_1029384756",
+      id: "comp_1778751136912169",
+      name: "Conta 01 - Alívio Ativo",
+      adAccountId: "act_1778751136912169",
       active: true,
       createdAt: "2026-01-15",
     },
     {
-      id: "comp_2",
-      name: "Aura Cosméticos & Beleza",
-      adAccountId: "act_5647382910",
+      id: "comp_2252482918830875",
+      name: "Alessandro Silva",
+      adAccountId: "act_2252482918830875",
       active: true,
       createdAt: "2026-02-10",
-    },
-    {
-      id: "comp_3",
-      name: "Nexus Serviços Financeiros",
-      adAccountId: "act_9988776655",
-      active: true,
-      createdAt: "2026-03-01",
     },
   ]);
 
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginRole, setLoginRole] = useState<"ADMIN" | "CLIENT">("ADMIN");
-  const [loginCompanyId, setLoginCompanyId] = useState("comp_1");
+  const [loginCompanyId, setLoginCompanyId] = useState("comp_1778751136912169");
 
-  const [selectedCompanyId, setSelectedCompanyId] = useState<string>("comp_1");
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>("comp_1778751136912169");
   const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState<MetricSummary | null>(null);
