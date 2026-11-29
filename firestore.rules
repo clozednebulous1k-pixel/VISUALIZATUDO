@@ -1,0 +1,73 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions de validação e permissão
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Busca o documento do perfil do usuário logado
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Verifica se é administrador da Agência (Acesso total a todas as BMs e empresas)
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.role == 'ADMIN' || 
+        getUserData().role == 'ADMIN'
+      );
+    }
+
+    // Verifica se o usuário pertence à empresa solicitada
+    function isMemberOfCompany(companyId) {
+      return isAuthenticated() && (
+        request.auth.token.companyId == companyId ||
+        getUserData().companyId == companyId
+      );
+    }
+
+    // ----------------------------------------------------
+    // REGRAS PARA A COLEÇÃO DE USUÁRIOS
+    // ----------------------------------------------------
+    match /users/{userId} {
+      // O próprio usuário pode ler seu perfil; Admin pode ler todos
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      // Apenas o Admin pode criar/editar perfis e definir cargos (evita que cliente vire admin)
+      allow write: if isAdmin() || (isAuthenticated() && request.auth.uid == userId && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'companyId']));
+    }
+
+    // ----------------------------------------------------
+    // REGRAS PARA AS EMPRESAS CLIENTES
+    // ----------------------------------------------------
+    match /companies/{companyId} {
+      // Admin lê tudo; O cliente só pode ler os dados da sua própria empresa
+      allow read: if isAdmin() || isMemberOfCompany(companyId);
+      // Somente a Agência pode cadastrar, editar ou deletar empresas
+      allow write: if isAdmin();
+
+      // Subcoleção de Métricas Diárias da Empresa (Cache das BMs)
+      match /daily_metrics/{date} {
+        allow read: if isAdmin() || isMemberOfCompany(companyId);
+        // Escrita das métricas feita prioritariamente via backend / Firebase Admin SDK
+        allow write: if isAdmin();
+      }
+
+      // Subcoleção de Campanhas
+      match /campaigns/{campaignId} {
+        allow read: if isAdmin() || isMemberOfCompany(companyId);
+        allow write: if isAdmin();
+      }
+    }
+
+    // ----------------------------------------------------
+    // REGRAS PARA CONTAS DA META (TOKENS E BMs)
+    // ----------------------------------------------------
+    match /meta_accounts/{accountId} {
+      // Segurança máxima: Tokens e credenciais da Meta só podem ser lidos/escritos por Admins
+      allow read, write: if isAdmin();
+    }
+  }
+}
