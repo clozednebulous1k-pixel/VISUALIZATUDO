@@ -1,8 +1,11 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { fetchUserAdAccounts } from "@/services/metaAdsService";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  // O uso de request.nextUrl desativa o prerender estático de forma nativa e compatível com cacheComponents
+  const searchParams = request.nextUrl.searchParams;
   const token = process.env.META_ACCESS_TOKEN;
+  
   if (!token) {
     return NextResponse.json({
       error: "Token não configurado",
@@ -23,7 +26,6 @@ export async function GET() {
 
     return NextResponse.json({ accounts });
   } catch (error: any) {
-    console.error("Erro ao listar contas:", error);
     return NextResponse.json({
       error: error.message,
       accounts: [],
