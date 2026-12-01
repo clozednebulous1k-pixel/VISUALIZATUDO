@@ -1,34 +1,141 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchUserAdAccounts } from "@/services/metaAdsService";
+import { fetchUserAdAccounts, formatAdAccountId } from "@/services/metaAdsService";
+import {
+  listConnectedAccounts,
+  removeConnectedAccount,
+  toPublicAccount,
+  upsertConnectedAccount,
+} from "@/services/connectedAccountsStore";
 
-export async function GET(request: NextRequest) {
-  // O uso de request.nextUrl desativa o prerender estático de forma nativa e compatível com cacheComponents
-  const searchParams = request.nextUrl.searchParams;
+const DEFAULT_FALLBACK_ACCOUNTS = [
+  {
+    id: "act_1778751136912169",
+    name: "Conta 01 - Alívio Ativo",
+    adAccountId: "act_1778751136912169",
+    active: true,
+    currency: "BRL",
+    connectedVia: "env" as const,
+    hasCustomToken: false,
+    createdAt: "2026-01-15",
+  },
+  {
+    id: "act_2252482918830875",
+    name: "Alessandro Silva",
+    adAccountId: "act_2252482918830875",
+    active: true,
+    currency: "BRL",
+    connectedVia: "env" as const,
+    hasCustomToken: false,
+    createdAt: "2026-02-10",
+  },
+];
+
+export async function GET() {
+  const storedRecords = await listConnectedAccounts();
+  const storedPublic = storedRecords.map(toPublicAccount);
+
+  let envAccounts: any[] = [];
   const token = process.env.META_ACCESS_TOKEN;
-  
-  if (!token) {
-    return NextResponse.json({
-      error: "Token não configurado",
-      accounts: [],
-    });
+
+  if (token) {
+    try {
+      const rawAccounts = await fetchUserAdAccounts(token);
+      envAccounts = rawAccounts.map((acc: any) => {
+        const formattedId = formatAdAccountId(String(acc.id || acc.account_id || ""));
+        return {
+          id: formattedId,
+          name: acc.name || `Conta ${acc.account_id}`,
+          adAccountId: formattedId,
+          active: acc.account_status === 1,
+          currency: acc.currency || "BRL",
+          timezone: acc.timezone_name,
+          connectedVia: "env" as const,
+          hasCustomToken: false,
+          createdAt: new Date().toISOString(),
+        };
+      });
+    } catch (error: any) {
+      console.warn("Falha ao buscar contas do META_ACCESS_TOKEN global:", error?.message);
+    }
   }
 
-  try {
-    const rawAccounts = await fetchUserAdAccounts(token);
-    const accounts = rawAccounts.map((acc: any) => ({
-      id: acc.id.replace("act_", "comp_"),
-      name: acc.name || `Conta ${acc.account_id}`,
-      adAccountId: acc.id,
-      active: acc.account_status === 1,
-      currency: acc.currency,
-      timezone: acc.timezone_name,
-    }));
+  // Prioridade: contas salvas via OAuth/manual > contas do token global > defaults
+  const mergedMap = new Map<string, any>();
 
-    return NextResponse.json({ accounts });
-  } catch (error: any) {
-    return NextResponse.json({
-      error: error.message,
-      accounts: [],
+  for (const acc of storedPublic) {
+    mergedMap.set(formatAdAccountId(acc.adAccountId), acc);
+  }
+  for (const acc of envAccounts) {
+    const id = formatAdAccountId(acc.adAccountId);
+    if (!mergedMap.has(id)) {
+      mergedMap.set(id, acc);
+    }
+  }
+
+  if (mergedMap.size === 0) {
+    for (const acc of DEFAULT_FALLBACK_ACCOUNTS) {
+      mergedMap.set(acc.id, acc);
+    }
+  } else {
+    // Mantém compatibilidade caso o env global não tenha retornado contas
+    if (envAccounts.length === 0) {
+      for (const acc of DEFAULT_FALLBACK_ACCOUNTS) {
+        if (!mergedMap.has(acc.id)) {
+          mergedMap.set(acc.id, acc);
+        }
+      }
+    }
+  }
+
+  return NextResponse.json({ accounts: Array.from(mergedMap.values()) });
+}
+
+// Endpoint para conectar nova conta/BM manualmente (com ou sem token próprio)
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { name, adAccountId, customToken } = body;
+
+    if (!adAccountId || !name) {
+      return NextResponse.json(
+        { error: "Nome e ID da conta são obrigatórios." },
+        { status: 400 }
+      );
+    }
+
+    const cleanId = formatAdAccountId(String(adAccountId));
+
+    const record = await upsertConnectedAccount({
+      name: String(name).trim(),
+      adAccountId: cleanId,
+      active: true,
+      currency: "BRL",
+      connectedVia: "manual",
+      accessToken: customToken ? String(customToken).trim() : undefined,
     });
+
+    return NextResponse.json({
+      success: true,
+      account: toPublicAccount(record),
+    });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+
+// Endpoint para desconectar uma conta conectada via OAuth ou manual
+export async function DELETE(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
+
+    if (!id) {
+      return NextResponse.json({ error: "ID da conta é obrigatório." }, { status: 400 });
+    }
+
+    await removeConnectedAccount(id);
+    return NextResponse.json({ success: true, removedId: formatAdAccountId(id) });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }

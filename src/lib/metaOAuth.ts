@@ -1,0 +1,108 @@
+import type { NextRequest } from "next/server";
+
+export const META_API_VERSION = process.env.META_API_VERSION || "v21.0";
+export const META_GRAPH_BASE = `https://graph.facebook.com/${META_API_VERSION}`;
+export const META_OAUTH_STATE_COOKIE = "meta_oauth_state";
+export const META_OAUTH_SESSION_COOKIE = "meta_oauth_session";
+
+export function getMetaOAuthConfig(request?: NextRequest | Request) {
+  const appId = process.env.META_APP_ID?.trim() || "";
+  const appSecret = process.env.META_APP_SECRET?.trim() || "";
+  const scopes =
+    process.env.META_OAUTH_SCOPES?.trim() || "ads_read,read_insights";
+
+  let origin = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") || "";
+  if (request) {
+    try {
+      const reqUrl = new URL(request.url);
+      if (reqUrl.origin && reqUrl.origin !== "null") {
+        origin = reqUrl.origin;
+      }
+    } catch {
+      // mantém fallback do NEXT_PUBLIC_APP_URL
+    }
+  }
+  if (!origin) {
+    origin = "http://localhost:3000";
+  }
+
+  const redirectUri = `${origin}/api/meta/oauth/callback`;
+
+  return {
+    appId,
+    appSecret,
+    scopes,
+    origin,
+    redirectUri,
+    configured: Boolean(appId && appSecret),
+  };
+}
+
+export async function exchangeCodeForLongLivedToken(params: {
+  code: string;
+  appId: string;
+  appSecret: string;
+  redirectUri: string;
+}): Promise<{ accessToken: string; expiresAt?: string }> {
+  const shortUrl = new URL(`${META_GRAPH_BASE}/oauth/access_token`);
+  shortUrl.searchParams.set("client_id", params.appId);
+  shortUrl.searchParams.set("client_secret", params.appSecret);
+  shortUrl.searchParams.set("redirect_uri", params.redirectUri);
+  shortUrl.searchParams.set("code", params.code);
+
+  const shortRes = await fetch(shortUrl.toString(), { cache: "no-store" });
+  const shortJson = await shortRes.json();
+
+  if (!shortRes.ok || shortJson.error || !shortJson.access_token) {
+    throw new Error(
+      shortJson?.error?.message || "Falha ao trocar o código OAuth por token na Meta."
+    );
+  }
+
+  let accessToken: string = shortJson.access_token;
+  let expiresInSeconds: number | undefined =
+    typeof shortJson.expires_in === "number" ? shortJson.expires_in : undefined;
+
+  // Tenta estender para token de longa duração (~60 dias)
+  try {
+    const longUrl = new URL(`${META_GRAPH_BASE}/oauth/access_token`);
+    longUrl.searchParams.set("grant_type", "fb_exchange_token");
+    longUrl.searchParams.set("client_id", params.appId);
+    longUrl.searchParams.set("client_secret", params.appSecret);
+    longUrl.searchParams.set("fb_exchange_token", accessToken);
+
+    const longRes = await fetch(longUrl.toString(), { cache: "no-store" });
+    const longJson = await longRes.json();
+    if (longRes.ok && longJson.access_token) {
+      accessToken = longJson.access_token;
+      if (typeof longJson.expires_in === "number") {
+        expiresInSeconds = longJson.expires_in;
+      }
+    }
+  } catch (err) {
+    console.warn("Não foi possível estender o token para longa duração, usando token inicial:", err);
+  }
+
+  const expiresAt = expiresInSeconds
+    ? new Date(Date.now() + expiresInSeconds * 1000).toISOString()
+    : undefined;
+
+  return { accessToken, expiresAt };
+}
+
+export async function fetchFacebookUserProfile(
+  accessToken: string
+): Promise<{ id: string; name: string }> {
+  const url = `${META_GRAPH_BASE}/me?fields=id,name&access_token=${encodeURIComponent(accessToken)}`;
+  const res = await fetch(url, { cache: "no-store" });
+  const json = await res.json();
+
+  if (!res.ok || json.error) {
+    throw new Error(json?.error?.message || "Erro ao consultar perfil do Facebook.");
+  }
+
+  return {
+    id: String(json.id || ""),
+    name: String(json.name || "Usuário Facebook"),
+  };
+}

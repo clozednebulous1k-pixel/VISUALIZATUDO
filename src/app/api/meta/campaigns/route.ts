@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { formatAdAccountId } from "@/services/metaAdsService";
+import { resolveTokenForAccount } from "@/services/connectedAccountsStore";
 
 const META_API_VERSION = process.env.META_API_VERSION || "v21.0";
 const META_BASE_URL = `https://graph.facebook.com/${META_API_VERSION}`;
@@ -10,15 +11,15 @@ let createdCustomCampaigns: Record<string, any[]> = {};
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const adAccountId = searchParams.get("adAccountId") || "act_1778751136912169";
-  const token = process.env.META_ACCESS_TOKEN;
+  const token = await resolveTokenForAccount(adAccountId);
 
   let apiCampaigns: any[] = [];
 
   if (token) {
     try {
       const formattedId = formatAdAccountId(adAccountId);
-      const url = `${META_BASE_URL}/${formattedId}/campaigns?fields=id,name,status,objective,effective_status,insights.date_preset(maximum){spend,clicks,impressions,cpc,cpm,ctr,actions,action_values}&limit=50&access_token=${token}`;
-      const res = await fetch(url);
+      const url = `${META_BASE_URL}/${formattedId}/campaigns?fields=id,name,status,objective,effective_status,insights.date_preset(maximum){spend,clicks,impressions,cpc,cpm,ctr,actions,action_values}&limit=50&access_token=${encodeURIComponent(token)}`;
+      const res = await fetch(url, { cache: "no-store" });
       const json = await res.json();
       if (json.data) {
         apiCampaigns = json.data.map((camp: any) => {

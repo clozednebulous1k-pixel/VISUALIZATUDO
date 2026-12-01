@@ -17,6 +17,12 @@ export interface Company {
   adAccountName?: string;
   businessManagerId?: string;
   active: boolean;
+  currency?: string;
+  timezone?: string;
+  connectedVia?: "oauth" | "manual" | "env";
+  connectedByName?: string;
+  hasCustomToken?: boolean;
+  tokenExpiresAt?: string;
   createdAt: string;
 }
 

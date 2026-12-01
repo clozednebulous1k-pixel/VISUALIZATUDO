@@ -69,5 +69,14 @@ service cloud.firestore {
       // Segurança máxima: Tokens e credenciais da Meta só podem ser lidos/escritos por Admins
       allow read, write: if isAdmin();
     }
+
+    // Coleções exclusivas do Backend (Firebase Admin SDK) - bloqueadas no client-side
+    match /meta_connected_accounts/{accountId} {
+      allow read, write: if false;
+    }
+
+    match /meta_oauth_pending/{sessionId} {
+      allow read, write: if false;
+    }
   }
 }

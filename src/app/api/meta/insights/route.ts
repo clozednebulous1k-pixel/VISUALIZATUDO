@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { formatAdAccountId } from "@/services/metaAdsService";
+import { resolveTokenForAccount } from "@/services/connectedAccountsStore";
 
 const META_API_VERSION = process.env.META_API_VERSION || "v21.0";
 const META_BASE_URL = `https://graph.facebook.com/${META_API_VERSION}`;
@@ -7,26 +8,27 @@ const META_BASE_URL = `https://graph.facebook.com/${META_API_VERSION}`;
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const adAccountId = searchParams.get("adAccountId") || "act_1778751136912169";
-  const token = process.env.META_ACCESS_TOKEN;
+  const token = await resolveTokenForAccount(adAccountId);
 
   if (!token) {
-    return NextResponse.json({ error: "Token não configurado" });
+    return NextResponse.json({ error: "Token não configurado para esta conta." });
   }
 
   try {
     const formattedId = formatAdAccountId(adAccountId);
+    const encodedToken = encodeURIComponent(token);
 
     // 1. Insights gerais da conta (Total histórico)
-    const insUrl = `${META_BASE_URL}/${formattedId}/insights?date_preset=maximum&fields=spend,impressions,clicks,cpc,cpm,ctr,actions,action_values&access_token=${token}`;
+    const insUrl = `${META_BASE_URL}/${formattedId}/insights?date_preset=maximum&fields=spend,impressions,clicks,cpc,cpm,ctr,actions,action_values&access_token=${encodedToken}`;
     // 2. Insights diários dos últimos 30 dias para o gráfico
-    const dailyUrl = `${META_BASE_URL}/${formattedId}/insights?date_preset=last_30d&time_increment=1&fields=spend,impressions,clicks,actions,action_values&access_token=${token}`;
+    const dailyUrl = `${META_BASE_URL}/${formattedId}/insights?date_preset=last_30d&time_increment=1&fields=spend,impressions,clicks,actions,action_values&access_token=${encodedToken}`;
     // 3. Campanhas ativas
-    const campUrl = `${META_BASE_URL}/${formattedId}/campaigns?fields=id,name,status,objective,insights.date_preset(maximum){spend,clicks,impressions,cpc,cpm,ctr,actions,action_values}&limit=50&access_token=${token}`;
+    const campUrl = `${META_BASE_URL}/${formattedId}/campaigns?fields=id,name,status,objective,insights.date_preset(maximum){spend,clicks,impressions,cpc,cpm,ctr,actions,action_values}&limit=50&access_token=${encodedToken}`;
 
     const [insRes, dailyRes, campRes] = await Promise.all([
-      fetch(insUrl),
-      fetch(dailyUrl),
-      fetch(campUrl),
+      fetch(insUrl, { cache: "no-store" }),
+      fetch(dailyUrl, { cache: "no-store" }),
+      fetch(campUrl, { cache: "no-store" }),
     ]);
 
     const [insJson, dailyJson, campJson] = await Promise.all([
@@ -34,6 +36,28 @@ export async function GET(request: Request) {
       dailyRes.json(),
       campRes.json(),
     ]);
+
+    const apiError = insJson?.error || dailyJson?.error || campJson?.error;
+    if (apiError) {
+      return NextResponse.json({
+        isMock: false,
+        error: `Meta API: ${apiError.message}`,
+        summary: {
+          spend: 0,
+          revenue: 0,
+          roas: 0,
+          purchases: 0,
+          leads: 0,
+          clicks: 0,
+          impressions: 0,
+          cpc: 0,
+          cpm: 0,
+          ctr: 0,
+        },
+        daily: [],
+        campaigns: [],
+      });
+    }
 
     const insData = insJson.data?.[0] || {};
     const actions = insData.actions || [];

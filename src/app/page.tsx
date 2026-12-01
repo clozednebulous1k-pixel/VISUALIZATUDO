@@ -21,7 +21,11 @@ import {
   MousePointer,
   Eye,
   RefreshCw,
-  UserPlus
+  UserPlus,
+  AlertTriangle,
+  Copy,
+  Check,
+  Link2
 } from "lucide-react";
 import { 
   ResponsiveContainer, 
@@ -33,6 +37,28 @@ import {
   CartesianGrid 
 } from "recharts";
 import { MetricSummary, CampaignInsight, DailyInsight, Company } from "@/types";
+
+interface PendingOAuthData {
+  fbUser: { id: string; name: string };
+  tokenExpiresAt?: string;
+  accounts: Array<{
+    id: string;
+    accountId: string;
+    name: string;
+    active: boolean;
+    currency?: string;
+    timezone?: string;
+    businessName?: string;
+  }>;
+}
+
+function FacebookIcon({ className = "w-4 h-4" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+    </svg>
+  );
+}
 
 export default function DashboardPage() {
   const { user, login, logout } = useAuth();
@@ -69,6 +95,7 @@ export default function DashboardPage() {
   const [dailyData, setDailyData] = useState<DailyInsight[]>([]);
   const [campaigns, setCampaigns] = useState<(CampaignInsight & { hasSales?: boolean })[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
+  const [insightsError, setInsightsError] = useState<string | null>(null);
 
   // Admin Modals
   const [isCampModalOpen, setIsCampModalOpen] = useState(false);
@@ -86,38 +113,272 @@ export default function DashboardPage() {
   const [newClientCompany, setNewClientCompany] = useState("act_1778751136912169");
   const [clientsList, setClientsList] = useState<any[]>([]);
 
+  // Modal Conectar Nova BM / Conta de Anúncios
+  const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
+  const [newAccountName, setNewAccountName] = useState("");
+  const [newAccountId, setNewAccountId] = useState("");
+  const [newAccountToken, setNewAccountToken] = useState("");
+  const [isConnecting, setIsConnecting] = useState(false);
+
+  // Meta OAuth (Conectar com Facebook)
+  const [oauthStatus, setOauthStatus] = useState<{ configured: boolean; redirectUri: string }>({
+    configured: false,
+    redirectUri: "",
+  });
+  const [copiedRedirectUri, setCopiedRedirectUri] = useState(false);
+  const [oauthBanner, setOauthBanner] = useState<{ type: "success" | "error"; message: string } | null>(null);
+  const [isOAuthPickerOpen, setIsOAuthPickerOpen] = useState(false);
+  const [oauthPendingLoading, setOauthPendingLoading] = useState(false);
+  const [pendingOAuthData, setPendingOAuthData] = useState<PendingOAuthData | null>(null);
+  const [selectedOAuthIds, setSelectedOAuthIds] = useState<string[]>([]);
+  const [isConfirmingOAuth, setIsConfirmingOAuth] = useState(false);
+
   useEffect(() => {
     if (user && user.role === "CLIENT" && user.companyId) {
       setSelectedCompanyId(user.companyId);
     }
   }, [user]);
 
+  // Verifica status do Meta OAuth e trata retorno do Facebook (?meta_oauth=select ou ?meta_oauth_error=...)
+  useEffect(() => {
+    fetch("/api/meta/oauth/status")
+      .then((res) => res.json())
+      .then((data) => {
+        if (typeof data?.configured === "boolean") {
+          setOauthStatus({
+            configured: data.configured,
+            redirectUri: data.redirectUri || "",
+          });
+        }
+      })
+      .catch(() => {});
+
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const oauthAction = params.get("meta_oauth");
+    const oauthError = params.get("meta_oauth_error");
+    const oauthDetail = params.get("meta_oauth_detail");
+
+    if (oauthAction === "select") {
+      window.history.replaceState({}, "", window.location.pathname);
+      setIsOAuthPickerOpen(true);
+      setOauthPendingLoading(true);
+      fetch("/api/meta/oauth/pending")
+        .then(async (res) => {
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Sessão do Facebook expirada.");
+          setPendingOAuthData(data);
+          const defaultSelected = (data.accounts || [])
+            .filter((acc: any) => acc.active)
+            .map((acc: any) => acc.id);
+          setSelectedOAuthIds(
+            defaultSelected.length > 0
+              ? defaultSelected
+              : (data.accounts || []).slice(0, 1).map((acc: any) => acc.id)
+          );
+        })
+        .catch((err: any) => {
+          setIsOAuthPickerOpen(false);
+          setOauthBanner({
+            type: "error",
+            message: err?.message || "Não foi possível carregar as contas do Facebook.",
+          });
+        })
+        .finally(() => setOauthPendingLoading(false));
+    } else if (oauthError) {
+      window.history.replaceState({}, "", window.location.pathname);
+      const messages: Record<string, string> = {
+        missing_config:
+          "Configure META_APP_ID e META_APP_SECRET no arquivo .env.local para ativar o botão Conectar com Facebook.",
+        cancelled: "Conexão com o Facebook cancelada pelo usuário.",
+        invalid_state: "Sessão de segurança OAuth expirada. Clique em Conectar com Facebook novamente.",
+        missing_code: "O Facebook não retornou o código de autorização.",
+        oauth_denied: oauthDetail || "Permissão negada no login do Facebook.",
+        exchange_failed: oauthDetail || "Erro ao autenticar conta com a Meta API.",
+      };
+      setOauthBanner({
+        type: "error",
+        message: messages[oauthError] || oauthDetail || "Erro ao conectar com o Facebook.",
+      });
+    }
+  }, []);
+
   const currentCompany = companies.find((c) => c.id === selectedCompanyId) || companies[0];
 
-  const loadData = async () => {
+  const loadData = async (overrideAccountId?: string) => {
     if (!user) return;
+    const targetAccountId = overrideAccountId || currentCompany?.adAccountId || selectedCompanyId;
     setLoading(true);
+    setInsightsError(null);
     try {
-      const [insightsRes, campsRes, clientsRes] = await Promise.all([
-        fetch(`/api/meta/insights?adAccountId=${currentCompany.adAccountId}`),
-        fetch(`/api/meta/campaigns?adAccountId=${currentCompany.adAccountId}`),
+      const [insightsRes, campsRes, clientsRes, accountsRes] = await Promise.all([
+        fetch(`/api/meta/insights?adAccountId=${encodeURIComponent(targetAccountId)}`),
+        fetch(`/api/meta/campaigns?adAccountId=${encodeURIComponent(targetAccountId)}`),
         fetch(`/api/admin/clients`),
+        fetch(`/api/meta/accounts`),
       ]);
 
-      const [insightsData, campsData, clientsData] = await Promise.all([
+      const [insightsData, campsData, clientsData, accountsData] = await Promise.all([
         insightsRes.json(),
         campsRes.json(),
         clientsRes.json(),
+        accountsRes.json(),
       ]);
 
-      setSummary(insightsData.summary);
+      if (insightsData.error) {
+        setInsightsError(insightsData.error);
+      }
+      setSummary(insightsData.summary || null);
       setDailyData(insightsData.daily || []);
-      setCampaigns(campsData || []);
+      setCampaigns(Array.isArray(campsData) ? campsData : []);
       if (clientsData.clients) setClientsList(clientsData.clients);
+      if (accountsData.accounts && accountsData.accounts.length > 0) {
+        setCompanies(accountsData.accounts);
+      }
     } catch (e) {
       console.error(e);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleStartFacebookOAuth = () => {
+    if (!oauthStatus.configured) {
+      setIsConnectModalOpen(true);
+      setOauthBanner({
+        type: "error",
+        message:
+          "Configure META_APP_ID e META_APP_SECRET no .env.local e cadastre a URI de redirecionamento no Meta for Developers.",
+      });
+      return;
+    }
+    window.location.href = "/api/meta/oauth/start";
+  };
+
+  const handleToggleOAuthAccount = (id: string) => {
+    setSelectedOAuthIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleCancelOAuthPicker = async () => {
+    setIsOAuthPickerOpen(false);
+    setPendingOAuthData(null);
+    setSelectedOAuthIds([]);
+    try {
+      await fetch("/api/meta/oauth/pending", { method: "DELETE" });
+    } catch {
+      // ignora
+    }
+  };
+
+  const handleConfirmOAuthAccounts = async () => {
+    if (selectedOAuthIds.length === 0) return;
+    setIsConfirmingOAuth(true);
+    try {
+      const res = await fetch("/api/meta/oauth/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ selectedAccountIds: selectedOAuthIds }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Erro ao salvar contas conectadas.");
+      }
+
+      const firstConnected = data.connectedAccounts?.[0];
+      const fbUserName = pendingOAuthData?.fbUser?.name;
+      const fbUserId = pendingOAuthData?.fbUser?.id;
+
+      setIsOAuthPickerOpen(false);
+      setPendingOAuthData(null);
+      setSelectedOAuthIds([]);
+
+      setOauthBanner({
+        type: "success",
+        message: `${data.connectedAccounts.length} conta(s) de anúncios conectada(s) via Facebook com sucesso!`,
+      });
+
+      if (!user && firstConnected?.adAccountId) {
+        login(
+          `${fbUserId || "conta"}@meta.facebook`,
+          "CLIENT",
+          firstConnected.adAccountId,
+          fbUserName || firstConnected.name
+        );
+        setSelectedCompanyId(firstConnected.adAccountId);
+      } else if (firstConnected?.adAccountId) {
+        setSelectedCompanyId(firstConnected.adAccountId);
+        await loadData(firstConnected.adAccountId);
+      } else {
+        await loadData();
+      }
+    } catch (err: any) {
+      setOauthBanner({
+        type: "error",
+        message: err?.message || "Erro ao finalizar conexão com o Facebook.",
+      });
+    } finally {
+      setIsConfirmingOAuth(false);
+    }
+  };
+
+  const handleDisconnectAccount = async (accountId: string, accountName: string) => {
+    if (!confirm(`Desconectar a conta "${accountName}" (${accountId})?`)) return;
+    try {
+      await fetch(`/api/meta/accounts?id=${encodeURIComponent(accountId)}`, {
+        method: "DELETE",
+      });
+      await loadData();
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleCopyRedirectUri = async () => {
+    if (!oauthStatus.redirectUri) return;
+    try {
+      await navigator.clipboard.writeText(oauthStatus.redirectUri);
+      setCopiedRedirectUri(true);
+      setTimeout(() => setCopiedRedirectUri(false), 2000);
+    } catch {
+      // ignora
+    }
+  };
+
+  const handleConnectAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAccountId || !newAccountName) return;
+
+    setIsConnecting(true);
+    try {
+      const res = await fetch("/api/meta/accounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newAccountName,
+          adAccountId: newAccountId,
+          customToken: newAccountToken || undefined,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        setNewAccountName("");
+        setNewAccountId("");
+        setNewAccountToken("");
+        setIsConnectModalOpen(false);
+        setSelectedCompanyId(data.account.adAccountId);
+        await loadData(data.account.adAccountId);
+        setOauthBanner({
+          type: "success",
+          message: `Conta ${data.account.name} conectada com sucesso!`,
+        });
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsConnecting(false);
     }
   };
 
@@ -218,6 +479,143 @@ export default function DashboardPage() {
     c.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  // Modal de seleção de contas de anúncios após login OAuth no Facebook
+  const oauthPickerModal = isOAuthPickerOpen ? (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xl">
+      <div className="apple-liquid-glass rounded-[32px] p-6 w-full max-w-xl space-y-5 max-h-[90vh] flex flex-col">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-[#1877F2] flex items-center justify-center text-white shrink-0">
+              <FacebookIcon className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-white">Selecionar Contas Meta Ads</h3>
+              <p className="text-xs text-[#a1a1a6]">
+                {pendingOAuthData
+                  ? `Logado como ${pendingOAuthData.fbUser.name} • Escolha quais contas conectar`
+                  : "Carregando suas contas de anúncios do Facebook..."}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleCancelOAuthPicker}
+            className="p-1.5 text-[#a1a1a6] hover:text-white rounded-full"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {oauthPendingLoading ? (
+          <div className="py-12 text-center space-y-3">
+            <RefreshCw className="w-6 h-6 text-[#1877F2] animate-spin mx-auto" />
+            <p className="text-xs text-[#a1a1a6]">Buscando contas de anúncios disponíveis...</p>
+          </div>
+        ) : pendingOAuthData && pendingOAuthData.accounts.length > 0 ? (
+          <>
+            <div className="flex items-center justify-between text-xs text-[#a1a1a6]">
+              <span>{pendingOAuthData.accounts.length} conta(s) encontrada(s)</span>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedOAuthIds(pendingOAuthData.accounts.map((a) => a.id))}
+                  className="text-blue-400 hover:text-blue-300 font-semibold"
+                >
+                  Selecionar todas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOAuthIds([])}
+                  className="text-[#a1a1a6] hover:text-white"
+                >
+                  Limpar
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2 overflow-y-auto pr-1 max-h-72">
+              {pendingOAuthData.accounts.map((acc) => {
+                const checked = selectedOAuthIds.includes(acc.id);
+                return (
+                  <label
+                    key={acc.id}
+                    className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl border cursor-pointer transition ${
+                      checked
+                        ? "bg-[#1877F2]/15 border-[#1877F2]/60"
+                        : "bg-white/[0.03] border-white/10 hover:bg-white/[0.06]"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => handleToggleOAuthAccount(acc.id)}
+                        className="w-4 h-4 accent-[#1877F2] rounded cursor-pointer shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">{acc.name}</p>
+                        <p className="text-[11px] text-[#a1a1a6] font-mono truncate">
+                          {acc.id} {acc.currency ? `• ${acc.currency}` : ""}
+                          {acc.businessName ? ` • ${acc.businessName}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[10px] px-2.5 py-0.5 rounded-full font-semibold shrink-0 ${
+                        acc.active
+                          ? "bg-emerald-500/20 text-emerald-300"
+                          : "bg-white/10 text-neutral-400"
+                      }`}
+                    >
+                      {acc.active ? "Ativa" : "Inativa"}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={handleCancelOAuthPicker}
+                className="px-4 py-2 text-xs text-[#a1a1a6] hover:text-white"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={selectedOAuthIds.length === 0 || isConfirmingOAuth}
+                onClick={handleConfirmOAuthAccounts}
+                className="px-6 py-2.5 rounded-2xl bg-[#1877F2] hover:bg-[#166FE5] disabled:opacity-50 text-white text-xs font-bold transition shadow-lg"
+              >
+                {isConfirmingOAuth
+                  ? "Conectando..."
+                  : `Conectar ${selectedOAuthIds.length} conta${selectedOAuthIds.length === 1 ? "" : "s"}`}
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="py-8 text-center space-y-3">
+            <AlertTriangle className="w-7 h-7 text-amber-400 mx-auto" />
+            <p className="text-xs text-white font-semibold">
+              Nenhuma conta de anúncios encontrada neste perfil do Facebook.
+            </p>
+            <p className="text-[11px] text-[#a1a1a6]">
+              Verifique se este perfil tem acesso ao Gerenciador de Anúncios (Meta Ads) e concedeu permissão de leitura.
+            </p>
+            <button
+              type="button"
+              onClick={handleCancelOAuthPicker}
+              className="mt-2 px-5 py-2 rounded-2xl bg-white/10 text-white text-xs font-semibold hover:bg-white/15"
+            >
+              Fechar
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  ) : null;
+
   // -------------------------------------------------------------
   // TELA DE LOGIN DARK GLASS
   // -------------------------------------------------------------
@@ -235,6 +633,25 @@ export default function DashboardPage() {
             <h1 className="text-2xl font-bold tracking-tight text-white">VisualizarTudo</h1>
             <p className="text-xs text-[#a1a1a6]">Hub de Traqueamento & Performance Meta Ads</p>
           </div>
+
+          {oauthBanner && (
+            <div
+              className={`rounded-2xl p-3.5 text-xs flex items-start justify-between gap-3 border ${
+                oauthBanner.type === "success"
+                  ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-200"
+                  : "bg-amber-500/15 border-amber-500/30 text-amber-200"
+              }`}
+            >
+              <span>{oauthBanner.message}</span>
+              <button
+                type="button"
+                onClick={() => setOauthBanner(null)}
+                className="text-current opacity-70 hover:opacity-100 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
           <form onSubmit={handleLoginSubmit} className="space-y-4">
             <div className="flex apple-pill-glass p-1 rounded-full text-xs">
@@ -304,7 +721,26 @@ export default function DashboardPage() {
               {loginRole === "ADMIN" ? "Acessar Painel do Dono" : "Visualizar Minhas Campanhas"}
             </button>
           </form>
+
+          <div className="relative flex items-center py-1">
+            <div className="flex-grow border-t border-white/10"></div>
+            <span className="flex-shrink mx-3 text-[10px] uppercase tracking-wider text-[#a1a1a6]">
+              ou conectar outra conta Ads
+            </span>
+            <div className="flex-grow border-t border-white/10"></div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleStartFacebookOAuth}
+            className="w-full py-3 px-4 rounded-2xl bg-[#1877F2] hover:bg-[#166FE5] text-white text-xs font-bold transition shadow-lg flex items-center justify-center gap-2.5"
+          >
+            <FacebookIcon className="w-4 h-4" />
+            Conectar com Facebook (Meta Ads)
+          </button>
         </div>
+
+        {oauthPickerModal}
       </div>
     );
   }
@@ -351,12 +787,30 @@ export default function DashboardPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleStartFacebookOAuth}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1877F2] hover:bg-[#166FE5] text-white text-xs font-bold transition shadow-md"
+              title="Conectar outra conta de anúncios via login do Facebook"
+            >
+              <FacebookIcon className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Conectar com Facebook</span>
+              <span className="sm:hidden">Facebook</span>
+            </button>
+
             {user.role === "ADMIN" && (
               <>
                 <button
+                  onClick={() => setIsConnectModalOpen(true)}
+                  className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full apple-pill-glass text-xs font-semibold text-emerald-400 hover:bg-white/10 transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Conectar BM / Conta
+                </button>
+                <button
                   onClick={() => setIsClientModalOpen(true)}
-                  className="hidden md:flex items-center gap-1.5 px-3 py-1.5 rounded-full apple-pill-glass text-xs font-semibold hover:bg-white/10 transition"
+                  className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full apple-pill-glass text-xs font-semibold hover:bg-white/10 transition"
                 >
                   <UserPlus className="w-3.5 h-3.5 text-blue-400" />
                   Novo Cliente
@@ -366,7 +820,8 @@ export default function DashboardPage() {
                   className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-black text-xs font-bold hover:bg-neutral-200 transition shadow-md"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Nova Campanha
+                  <span className="hidden md:inline">Nova Campanha</span>
+                  <span className="md:hidden">Campanha</span>
                 </button>
               </>
             )}
@@ -390,6 +845,50 @@ export default function DashboardPage() {
 
       {/* Conteúdo Principal */}
       <main className="flex-1 max-w-6xl mx-auto w-full px-6 py-8 space-y-8">
+        {oauthBanner && (
+          <div
+            className={`rounded-2xl px-4 py-3.5 text-xs flex items-center justify-between gap-3 border ${
+              oauthBanner.type === "success"
+                ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-200"
+                : "bg-amber-500/15 border-amber-500/30 text-amber-200"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              {oauthBanner.type === "success" ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              )}
+              <span>{oauthBanner.message}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOauthBanner(null)}
+              className="text-current opacity-70 hover:opacity-100 shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {insightsError && (
+          <div className="rounded-2xl px-4 py-3.5 text-xs flex items-center justify-between gap-3 border bg-rose-500/15 border-rose-500/30 text-rose-200">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>
+                <strong>Erro ao sincronizar esta conta:</strong> {insightsError}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleStartFacebookOAuth}
+              className="px-3 py-1 rounded-full bg-[#1877F2] hover:bg-[#166FE5] text-white font-bold shrink-0"
+            >
+              Reconectar Facebook
+            </button>
+          </div>
+        )}
+
         {activeTab === "dashboard" ? (
           <>
             {/* Top Info Bar */}
@@ -418,8 +917,23 @@ export default function DashboardPage() {
                     currentCompany.name
                   )}
                 </h1>
-                <p className="text-xs text-[#a1a1a6]">
-                  Conta Meta Ads: <code className="text-white font-mono">{currentCompany.adAccountId}</code> • Sincronizado ao vivo
+                <p className="text-xs text-[#a1a1a6] flex flex-wrap items-center gap-2">
+                  <span>
+                    Conta Meta Ads: <code className="text-white font-mono">{currentCompany.adAccountId}</code>
+                  </span>
+                  {currentCompany.connectedVia === "oauth" ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#1877F2]/20 text-blue-300 text-[10px] font-semibold">
+                      <FacebookIcon className="w-2.5 h-2.5" />
+                      Facebook OAuth{currentCompany.connectedByName ? ` (${currentCompany.connectedByName})` : ""}
+                    </span>
+                  ) : currentCompany.hasCustomToken ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
+                      <Link2 className="w-2.5 h-2.5" />
+                      Token Próprio
+                    </span>
+                  ) : (
+                    <span>• Sincronizado ao vivo</span>
+                  )}
                 </p>
               </div>
 
@@ -438,7 +952,7 @@ export default function DashboardPage() {
                   <span className="font-bold">{notSoldCount}</span> Não Vendeu
                 </div>
                 <button
-                  onClick={loadData}
+                  onClick={() => loadData()}
                   className="p-2 rounded-full apple-pill-glass text-[#a1a1a6] hover:text-white transition"
                   title="Atualizar dados da BM"
                 >
@@ -680,6 +1194,167 @@ export default function DashboardPage() {
           </div>
         )}
       </main>
+
+      {/* MODAL ADMIN: CONECTAR NOVA BM / CONTA */}
+      {isConnectModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xl">
+          <div className="apple-liquid-glass rounded-[32px] p-6 w-full max-w-lg space-y-5 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-white">Conectar Conta de Anúncios / BM</h3>
+                <p className="text-xs text-[#a1a1a6]">Conecte outra conta via login do Facebook ou manualmente</p>
+              </div>
+              <button onClick={() => setIsConnectModalOpen(false)} className="p-1.5 text-[#a1a1a6] hover:text-white rounded-full">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Opção 1: Login OAuth com Facebook */}
+            <div className="rounded-2xl p-4 bg-[#1877F2]/10 border border-[#1877F2]/30 space-y-3">
+              <div className="space-y-1">
+                <p className="text-xs font-bold text-white">Recomendado: Login direto com Facebook (OAuth)</p>
+                <p className="text-[11px] text-[#a1a1a6]">
+                  A outra pessoa faz login na conta Facebook dela e escolhe quais contas de anúncios conectar — sem precisar copiar token nem compartilhar BM.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleStartFacebookOAuth}
+                className="w-full py-2.5 px-4 rounded-2xl bg-[#1877F2] hover:bg-[#166FE5] text-white text-xs font-bold transition shadow-md flex items-center justify-center gap-2"
+              >
+                <FacebookIcon className="w-4 h-4" />
+                Conectar com Facebook
+              </button>
+
+              {!oauthStatus.configured && (
+                <div className="rounded-xl p-3 bg-amber-500/10 border border-amber-500/30 space-y-2 text-[11px] text-amber-200">
+                  <p className="font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    Falta configurar o App Meta no .env.local
+                  </p>
+                  <p className="text-amber-100/80">
+                    Adicione <code className="font-mono text-white">META_APP_ID</code> e{" "}
+                    <code className="font-mono text-white">META_APP_SECRET</code> no{" "}
+                    <code className="font-mono text-white">.env.local</code> e cadastre esta URI em{" "}
+                    <strong>Login do Facebook → URIs de redirecionamento OAuth válidos</strong>:
+                  </p>
+                  {oauthStatus.redirectUri && (
+                    <div className="flex items-center justify-between gap-2 bg-black/40 rounded-lg px-2.5 py-1.5 border border-white/10">
+                      <code className="font-mono text-[10px] text-white truncate">
+                        {oauthStatus.redirectUri}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={handleCopyRedirectUri}
+                        className="text-xs text-blue-300 hover:text-white flex items-center gap-1 shrink-0"
+                      >
+                        {copiedRedirectUri ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copiedRedirectUri ? "Copiado" : "Copiar"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Contas conectadas manualmente / via OAuth */}
+            {companies.some((c) => c.connectedVia === "oauth" || c.connectedVia === "manual") && (
+              <div className="space-y-2">
+                <p className="text-[11px] uppercase tracking-wider text-[#a1a1a6] font-medium">
+                  Contas conectadas nesta plataforma
+                </p>
+                <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                  {companies
+                    .filter((c) => c.connectedVia === "oauth" || c.connectedVia === "manual")
+                    .map((acc) => (
+                      <div
+                        key={acc.id}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold text-white truncate">{acc.name}</p>
+                          <p className="text-[10px] text-[#a1a1a6] font-mono truncate">
+                            {acc.adAccountId} • {acc.connectedVia === "oauth" ? `Facebook (${acc.connectedByName || "OAuth"})` : "Manual"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDisconnectAccount(acc.adAccountId, acc.name)}
+                          title="Desconectar conta"
+                          className="p-1.5 text-[#a1a1a6] hover:text-rose-400 rounded-lg hover:bg-white/10 transition shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            <div className="relative flex items-center">
+              <div className="flex-grow border-t border-white/10"></div>
+              <span className="flex-shrink mx-3 text-[10px] uppercase tracking-wider text-[#a1a1a6]">
+                ou conectar manualmente por ID / Token
+              </span>
+              <div className="flex-grow border-t border-white/10"></div>
+            </div>
+
+            <form onSubmit={handleConnectAccount} className="space-y-4">
+              <div className="space-y-1">
+                <label className="text-[11px] uppercase tracking-wider text-[#a1a1a6] font-medium">Nome de Identificação</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ex: Loja Alpha (Cliente X)"
+                  value={newAccountName}
+                  onChange={(e) => setNewAccountName(e.target.value)}
+                  className="w-full apple-input-glass rounded-2xl px-4 py-2.5 text-xs text-white outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] uppercase tracking-wider text-[#a1a1a6] font-medium">ID da Conta de Anúncios (act_XXXX)</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Ex: 1778751136912169 ou act_1778751136912169"
+                  value={newAccountId}
+                  onChange={(e) => setNewAccountId(e.target.value)}
+                  className="w-full apple-input-glass rounded-2xl px-4 py-2.5 text-xs text-white outline-none font-mono"
+                />
+                <p className="text-[10px] text-[#a1a1a6]">O cliente encontra esse número no canto superior do Gerenciador de Anúncios.</p>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] uppercase tracking-wider text-[#a1a1a6] font-medium">Token da BM do Cliente (Opcional)</label>
+                <input
+                  type="password"
+                  placeholder="Deixe em branco se a conta já foi compartilhada com a sua agência"
+                  value={newAccountToken}
+                  onChange={(e) => setNewAccountToken(e.target.value)}
+                  className="w-full apple-input-glass rounded-2xl px-4 py-2.5 text-xs text-white outline-none placeholder-[#6e6e73]"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setIsConnectModalOpen(false)} className="px-4 py-2 text-xs text-[#a1a1a6]">
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={isConnecting}
+                  className="px-6 py-2.5 rounded-2xl bg-white text-black text-xs font-bold hover:bg-neutral-200 transition"
+                >
+                  {isConnecting ? "Conectando..." : "Salvar e Conectar"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {oauthPickerModal}
 
       {/* MODAL ADMIN: CRIAR CAMPANHA */}
       {isCampModalOpen && (
