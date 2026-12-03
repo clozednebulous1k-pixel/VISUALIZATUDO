@@ -1,6 +1,6 @@
 import { getApps, initializeApp, cert, App } from "firebase-admin/app";
 import { getFirestore, initializeFirestore, Firestore } from "firebase-admin/firestore";
-import { getAuth, Auth } from "firebase-admin/auth";
+import type { Auth } from "firebase-admin/auth";
 
 function normalizePrivateKey(raw?: string): string | undefined {
   if (!raw) return undefined;
@@ -56,12 +56,24 @@ try {
     );
     firestoreInstance = getFirestore(app);
   }
-
-  authInstance = getAuth(app);
 } catch (err) {
   console.error("Falha ao inicializar Firebase Admin SDK (seguindo em modo fallback):", err);
 }
 
+/**
+ * Carrega firebase-admin/auth sob demanda (lazy) para evitar que jwks-rsa/jose (ESM)
+ * seja carregado nas rotas de Meta OAuth / Firestore em Node 20 na Vercel.
+ */
+export async function getAdminAuth(): Promise<Auth> {
+  if (!authInstance) {
+    if (!app) {
+      throw new Error("Firebase Admin App não inicializado.");
+    }
+    const { getAuth } = await import("firebase-admin/auth");
+    authInstance = getAuth(app);
+  }
+  return authInstance;
+}
+
 export const isFirebaseAdminReady: boolean = Boolean(initializedWithCert && firestoreInstance);
 export const adminDb: Firestore = firestoreInstance as Firestore;
-export const adminAuth: Auth = authInstance as Auth;

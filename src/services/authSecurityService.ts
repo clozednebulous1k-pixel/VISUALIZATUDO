@@ -1,4 +1,4 @@
-import { adminAuth, adminDb } from "@/lib/firebase/admin";
+import { adminDb, getAdminAuth } from "@/lib/firebase/admin";
 import { UserRole } from "@/types";
 
 /**
@@ -16,6 +16,7 @@ export async function setUserRoleAndCompany(
     ...(companyId ? { companyId } : {}),
   };
 
+  const adminAuth = await getAdminAuth();
   // Define as claims no Firebase Auth
   await adminAuth.setCustomUserClaims(uid, claims);
 
@@ -41,6 +42,7 @@ export async function createClientUser(params: {
   displayName: string;
   companyId: string;
 }) {
+  const adminAuth = await getAdminAuth();
   const userRecord = await adminAuth.createUser({
     email: params.email,
     password: params.password || "Mudar@123",
