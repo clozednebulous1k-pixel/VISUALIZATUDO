@@ -7,6 +7,8 @@ import {
   META_OAUTH_PAYLOAD_COOKIE,
   META_OAUTH_SESSION_COOKIE,
   META_OAUTH_STATE_COOKIE,
+  META_OAUTH_TOKEN_COOKIE,
+  OAuthTokenCookieData,
 } from "@/lib/metaOAuth";
 import { fetchUserAdAccounts, formatAdAccountId } from "@/services/metaAdsService";
 import { createPendingOAuthSession } from "@/services/connectedAccountsStore";
@@ -104,6 +106,19 @@ export async function GET(request: NextRequest) {
     const encryptedPayload = encryptOAuthCookiePayload(session);
     if (encryptedPayload) {
       response.cookies.set(META_OAUTH_PAYLOAD_COOKIE, encryptedPayload, cookieOpts);
+    }
+
+    // Cookie leve (~450 bytes) que SEMPRE cabe mesmo se o usuário tiver 100+ contas de anúncios
+    const tokenCookieData: OAuthTokenCookieData = {
+      fbUserId: session.fbUserId,
+      fbUserName: session.fbUserName,
+      accessToken: session.accessToken,
+      tokenExpiresAt: session.tokenExpiresAt,
+      expiresAt: session.expiresAt,
+    };
+    const encryptedToken = encryptOAuthCookiePayload(tokenCookieData);
+    if (encryptedToken) {
+      response.cookies.set(META_OAUTH_TOKEN_COOKIE, encryptedToken, cookieOpts);
     }
 
     return response;

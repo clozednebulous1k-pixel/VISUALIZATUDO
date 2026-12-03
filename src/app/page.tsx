@@ -132,6 +132,8 @@ export default function DashboardPage() {
   const [pendingOAuthData, setPendingOAuthData] = useState<PendingOAuthData | null>(null);
   const [selectedOAuthIds, setSelectedOAuthIds] = useState<string[]>([]);
   const [isConfirmingOAuth, setIsConfirmingOAuth] = useState(false);
+  const [oauthSearchTerm, setOauthSearchTerm] = useState("");
+  const [oauthConfirmError, setOauthConfirmError] = useState<string | null>(null);
 
   useEffect(() => {
     if (user && user.role === "CLIENT" && user.companyId) {
@@ -168,14 +170,21 @@ export default function DashboardPage() {
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || "Sessão do Facebook expirada.");
           setPendingOAuthData(data);
-          const defaultSelected = (data.accounts || [])
-            .filter((acc: any) => acc.active)
-            .map((acc: any) => acc.id);
-          setSelectedOAuthIds(
-            defaultSelected.length > 0
-              ? defaultSelected
-              : (data.accounts || []).slice(0, 1).map((acc: any) => acc.id)
-          );
+          setOauthConfirmError(null);
+          setOauthSearchTerm("");
+          const accountsList = data.accounts || [];
+          if (accountsList.length <= 3) {
+            const defaultSelected = accountsList
+              .filter((acc: any) => acc.active)
+              .map((acc: any) => acc.id);
+            setSelectedOAuthIds(
+              defaultSelected.length > 0
+                ? defaultSelected
+                : accountsList.slice(0, 1).map((acc: any) => acc.id)
+            );
+          } else {
+            setSelectedOAuthIds([]);
+          }
         })
         .catch((err: any) => {
           setIsOAuthPickerOpen(false);
@@ -207,7 +216,7 @@ export default function DashboardPage() {
 
   const loadData = async (overrideAccountId?: string) => {
     if (!user) return;
-    const targetAccountId = overrideAccountId || currentCompany?.adAccountId || selectedCompanyId;
+    const targetAccountId = overrideAccountId || selectedCompanyId || currentCompany?.adAccountId;
     setLoading(true);
     setInsightsError(null);
     try {
@@ -275,6 +284,7 @@ export default function DashboardPage() {
   const handleConfirmOAuthAccounts = async () => {
     if (selectedOAuthIds.length === 0) return;
     setIsConfirmingOAuth(true);
+    setOauthConfirmError(null);
     try {
       const res = await fetch("/api/meta/oauth/confirm", {
         method: "POST",
@@ -286,17 +296,32 @@ export default function DashboardPage() {
         throw new Error(data.error || "Erro ao salvar contas conectadas.");
       }
 
-      const firstConnected = data.connectedAccounts?.[0];
+      const newlyConnected: Company[] = data.connectedAccounts || [];
+      const firstConnected = newlyConnected[0];
       const fbUserName = pendingOAuthData?.fbUser?.name;
       const fbUserId = pendingOAuthData?.fbUser?.id;
+
+      // Atualiza imediatamente a lista de empresas com as contas recém-conectadas
+      if (newlyConnected.length > 0) {
+        setCompanies((prev) => {
+          const map = new Map<string, Company>();
+          for (const acc of newlyConnected) map.set(acc.adAccountId, acc);
+          for (const acc of prev) {
+            if (!map.has(acc.adAccountId)) map.set(acc.adAccountId, acc);
+          }
+          return Array.from(map.values());
+        });
+      }
 
       setIsOAuthPickerOpen(false);
       setPendingOAuthData(null);
       setSelectedOAuthIds([]);
+      setOauthSearchTerm("");
+      setOauthConfirmError(null);
 
       setOauthBanner({
         type: "success",
-        message: `${data.connectedAccounts.length} conta(s) de anúncios conectada(s) via Facebook com sucesso!`,
+        message: `${newlyConnected.length} conta(s) de anúncios conectada(s) via Facebook com sucesso!`,
       });
 
       if (!user && firstConnected?.adAccountId) {
@@ -307,6 +332,11 @@ export default function DashboardPage() {
           fbUserName || firstConnected.name
         );
         setSelectedCompanyId(firstConnected.adAccountId);
+      } else if (user && user.role === "CLIENT" && firstConnected?.adAccountId) {
+        // Atualiza a conta vinculada à sessão do cliente para abrir a nova conta conectada
+        login(user.email, "CLIENT", firstConnected.adAccountId, user.name);
+        setSelectedCompanyId(firstConnected.adAccountId);
+        await loadData(firstConnected.adAccountId);
       } else if (firstConnected?.adAccountId) {
         setSelectedCompanyId(firstConnected.adAccountId);
         await loadData(firstConnected.adAccountId);
@@ -314,9 +344,11 @@ export default function DashboardPage() {
         await loadData();
       }
     } catch (err: any) {
+      const msg = err?.message || "Erro ao finalizar conexão com o Facebook.";
+      setOauthConfirmError(msg);
       setOauthBanner({
         type: "error",
-        message: err?.message || "Erro ao finalizar conexão com o Facebook.",
+        message: msg,
       });
     } finally {
       setIsConfirmingOAuth(false);
@@ -513,8 +545,29 @@ export default function DashboardPage() {
           </div>
         ) : pendingOAuthData && pendingOAuthData.accounts.length > 0 ? (
           <>
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#a1a1a6] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Buscar conta pelo nome ou ID (act_...)"
+                value={oauthSearchTerm}
+                onChange={(e) => setOauthSearchTerm(e.target.value)}
+                className="w-full apple-input-glass rounded-2xl pl-9 pr-4 py-2.5 text-xs text-white placeholder-[#a1a1a6] outline-none"
+              />
+            </div>
+
+            {oauthConfirmError && (
+              <div className="rounded-2xl p-3 bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>{oauthConfirmError}</span>
+              </div>
+            )}
+
             <div className="flex items-center justify-between text-xs text-[#a1a1a6]">
-              <span>{pendingOAuthData.accounts.length} conta(s) encontrada(s)</span>
+              <span>
+                {pendingOAuthData.accounts.length} conta(s) encontrada(s) •{" "}
+                <strong className="text-white">{selectedOAuthIds.length}</strong> selecionada(s)
+              </span>
               <div className="flex items-center gap-3">
                 <button
                   type="button"
@@ -534,7 +587,17 @@ export default function DashboardPage() {
             </div>
 
             <div className="space-y-2 overflow-y-auto pr-1 max-h-72">
-              {pendingOAuthData.accounts.map((acc) => {
+              {pendingOAuthData.accounts
+                .filter((acc) => {
+                  const q = oauthSearchTerm.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    acc.name.toLowerCase().includes(q) ||
+                    acc.id.toLowerCase().includes(q) ||
+                    (acc.businessName || "").toLowerCase().includes(q)
+                  );
+                })
+                .map((acc) => {
                 const checked = selectedOAuthIds.includes(acc.id);
                 return (
                   <label

@@ -57,7 +57,7 @@ function hasFirebaseAdminConfig(): boolean {
   return isFirebaseAdminReady && Boolean(adminDb);
 }
 
-function withTimeout<T>(promise: Promise<T>, ms = 4000): Promise<T> {
+function withTimeout<T>(promise: Promise<T>, ms = 8000): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Timeout após ${ms}ms`)), ms);
     promise.then(

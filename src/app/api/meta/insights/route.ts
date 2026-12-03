@@ -1,6 +1,7 @@
 import { connection, NextResponse } from "next/server";
 import { formatAdAccountId } from "@/services/metaAdsService";
 import { resolveTokenForAccount } from "@/services/connectedAccountsStore";
+import { readConnectedAccountsCookie } from "@/lib/metaOAuth";
 
 const META_API_VERSION = process.env.META_API_VERSION || "v21.0";
 const META_BASE_URL = `https://graph.facebook.com/${META_API_VERSION}`;
@@ -9,7 +10,11 @@ export async function GET(request: Request) {
   await connection();
   const { searchParams } = new URL(request.url);
   const adAccountId = searchParams.get("adAccountId") || "act_1778751136912169";
-  const token = await resolveTokenForAccount(adAccountId);
+  const normalizedId = formatAdAccountId(adAccountId);
+  const cookieMatch = readConnectedAccountsCookie(request).find(
+    (a) => formatAdAccountId(a.adAccountId) === normalizedId
+  );
+  const token = cookieMatch?.accessToken || (await resolveTokenForAccount(adAccountId));
 
   if (!token) {
     return NextResponse.json({ error: "Token não configurado para esta conta." });

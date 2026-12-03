@@ -6,6 +6,11 @@ import {
   toPublicAccount,
   upsertConnectedAccount,
 } from "@/services/connectedAccountsStore";
+import {
+  encryptOAuthCookiePayload,
+  META_CONNECTED_COOKIE,
+  readConnectedAccountsCookie,
+} from "@/lib/metaOAuth";
 
 const DEFAULT_FALLBACK_ACCOUNTS = [
   {
@@ -30,10 +35,14 @@ const DEFAULT_FALLBACK_ACCOUNTS = [
   },
 ];
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   await connection();
   const storedRecords = await listConnectedAccounts();
   const storedPublic = storedRecords.map(toPublicAccount);
+  const cookieAccounts = readConnectedAccountsCookie(request).map(({ accessToken, ...rest }) => ({
+    ...rest,
+    hasCustomToken: Boolean(accessToken),
+  }));
 
   let envAccounts: any[] = [];
   const token = process.env.META_ACCESS_TOKEN;
@@ -60,11 +69,17 @@ export async function GET() {
     }
   }
 
-  // Prioridade: contas salvas via OAuth/manual > contas do token global > defaults
+  // Prioridade: contas salvas via OAuth/manual > cookie fallback > contas do token global > defaults
   const mergedMap = new Map<string, any>();
 
   for (const acc of storedPublic) {
     mergedMap.set(formatAdAccountId(acc.adAccountId), acc);
+  }
+  for (const acc of cookieAccounts) {
+    const id = formatAdAccountId(acc.adAccountId);
+    if (!mergedMap.has(id)) {
+      mergedMap.set(id, acc);
+    }
   }
   for (const acc of envAccounts) {
     const id = formatAdAccountId(acc.adAccountId);
@@ -135,7 +150,28 @@ export async function DELETE(request: NextRequest) {
     }
 
     await removeConnectedAccount(id);
-    return NextResponse.json({ success: true, removedId: formatAdAccountId(id) });
+    const normalizedId = formatAdAccountId(id);
+    const response = NextResponse.json({ success: true, removedId: normalizedId });
+
+    const remainingCookie = readConnectedAccountsCookie(request).filter(
+      (a) => formatAdAccountId(a.adAccountId) !== normalizedId
+    );
+    if (remainingCookie.length === 0) {
+      response.cookies.delete(META_CONNECTED_COOKIE);
+    } else {
+      const packed = encryptOAuthCookiePayload(remainingCookie);
+      if (packed) {
+        response.cookies.set(META_CONNECTED_COOKIE, packed, {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: request.url.startsWith("https://"),
+          path: "/",
+          maxAge: 60 * 60 * 24 * 60,
+        });
+      }
+    }
+
+    return response;
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }

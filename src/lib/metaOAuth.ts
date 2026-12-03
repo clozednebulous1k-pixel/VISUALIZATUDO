@@ -6,6 +6,16 @@ export const META_GRAPH_BASE = `https://graph.facebook.com/${META_API_VERSION}`;
 export const META_OAUTH_STATE_COOKIE = "meta_oauth_state";
 export const META_OAUTH_SESSION_COOKIE = "meta_oauth_session";
 export const META_OAUTH_PAYLOAD_COOKIE = "meta_oauth_payload";
+export const META_OAUTH_TOKEN_COOKIE = "meta_oauth_token";
+export const META_CONNECTED_COOKIE = "meta_connected_accounts";
+
+export interface OAuthTokenCookieData {
+  fbUserId: string;
+  fbUserName: string;
+  accessToken: string;
+  tokenExpiresAt?: string;
+  expiresAt: number;
+}
 
 function getCookieCipherKey(): Buffer {
   const secret =
@@ -28,6 +38,44 @@ export function encryptOAuthCookiePayload(data: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+export interface ConnectedCookieAccount {
+  id: string;
+  name: string;
+  adAccountId: string;
+  active: boolean;
+  currency?: string;
+  timezone?: string;
+  businessName?: string;
+  connectedVia: "oauth" | "manual";
+  connectedByName?: string;
+  accessToken?: string;
+  tokenExpiresAt?: string;
+  createdAt: string;
+}
+
+export function readCookieFromRequest(request: NextRequest | Request, name: string): string | undefined {
+  if ("cookies" in request && typeof (request as NextRequest).cookies?.get === "function") {
+    return (request as NextRequest).cookies.get(name)?.value;
+  }
+  const cookieHeader = request.headers.get("cookie") || "";
+  for (const part of cookieHeader.split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k === name) {
+      return decodeURIComponent(rest.join("="));
+    }
+  }
+  return undefined;
+}
+
+export function readConnectedAccountsCookie(
+  request: NextRequest | Request
+): ConnectedCookieAccount[] {
+  const raw = readCookieFromRequest(request, META_CONNECTED_COOKIE);
+  if (!raw) return [];
+  const parsed = decryptOAuthCookiePayload<ConnectedCookieAccount[]>(raw);
+  return Array.isArray(parsed) ? parsed : [];
 }
 
 export function decryptOAuthCookiePayload<T>(packed?: string): T | null {
