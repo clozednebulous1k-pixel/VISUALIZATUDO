@@ -9,7 +9,7 @@ export function getMetaOAuthConfig(request?: NextRequest | Request) {
   const appId = process.env.META_APP_ID?.trim() || "";
   const appSecret = process.env.META_APP_SECRET?.trim() || "";
   const scopes =
-    process.env.META_OAUTH_SCOPES?.trim() || "ads_read,read_insights";
+    process.env.META_OAUTH_SCOPES?.trim() || "ads_read";
 
   let origin = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") || "";
   if (request) {
