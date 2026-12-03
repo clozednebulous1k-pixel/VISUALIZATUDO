@@ -88,6 +88,7 @@ export default function DashboardPage() {
   const [loginPassword, setLoginPassword] = useState("");
   const [loginRole, setLoginRole] = useState<"ADMIN" | "CLIENT">("ADMIN");
   const [loginCompanyId, setLoginCompanyId] = useState("act_1778751136912169");
+  const [savedLoginActive, setSavedLoginActive] = useState(false);
 
   // Metrics States
   const [loading, setLoading] = useState(true);
@@ -134,6 +135,22 @@ export default function DashboardPage() {
   const [isConfirmingOAuth, setIsConfirmingOAuth] = useState(false);
   const [oauthSearchTerm, setOauthSearchTerm] = useState("");
   const [oauthConfirmError, setOauthConfirmError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = localStorage.getItem("visualizatudo_saved_login");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed.email) setLoginEmail(parsed.email);
+        if (parsed.role === "ADMIN" || parsed.role === "CLIENT") setLoginRole(parsed.role);
+        if (parsed.companyId) setLoginCompanyId(parsed.companyId);
+        setSavedLoginActive(true);
+      }
+    } catch {
+      // ignora
+    }
+  }, []);
 
   useEffect(() => {
     if (user && user.role === "CLIENT" && user.companyId) {
@@ -488,9 +505,49 @@ export default function DashboardPage() {
     }
   };
 
+  const handleToggleSaveLogin = () => {
+    if (savedLoginActive) {
+      localStorage.removeItem("visualizatudo_saved_login");
+      setSavedLoginActive(false);
+      setOauthBanner({
+        type: "success",
+        message: "Login salvo removido deste navegador.",
+      });
+    } else {
+      const emailToSave =
+        loginEmail.trim() || (loginRole === "ADMIN" ? "dono@sistema.com" : "cliente@empresa.com");
+      localStorage.setItem(
+        "visualizatudo_saved_login",
+        JSON.stringify({
+          email: emailToSave,
+          role: loginRole,
+          companyId: loginCompanyId,
+          savedAt: new Date().toISOString(),
+        })
+      );
+      if (!loginEmail.trim()) setLoginEmail(emailToSave);
+      setSavedLoginActive(true);
+      setOauthBanner({
+        type: "success",
+        message: "Login salvo neste navegador! Na próxima vez seus dados já estarão preenchidos.",
+      });
+    }
+  };
+
   const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const email = loginEmail.trim() || (loginRole === "ADMIN" ? "dono@sistema.com" : "cliente@empresa.com");
+    if (savedLoginActive) {
+      localStorage.setItem(
+        "visualizatudo_saved_login",
+        JSON.stringify({
+          email,
+          role: loginRole,
+          companyId: loginCompanyId,
+          savedAt: new Date().toISOString(),
+        })
+      );
+    }
     login(email, loginRole, loginCompanyId);
   };
 
@@ -759,6 +816,7 @@ export default function DashboardPage() {
               <label className="text-[11px] uppercase tracking-wider text-[#a1a1a6] font-medium">E-mail</label>
               <input
                 type="email"
+                autoComplete="email"
                 placeholder={loginRole === "ADMIN" ? "dono@sistema.com" : "diretoria@empresa.com"}
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
@@ -770,6 +828,7 @@ export default function DashboardPage() {
               <label className="text-[11px] uppercase tracking-wider text-[#a1a1a6] font-medium">Senha</label>
               <input
                 type="password"
+                autoComplete="current-password"
                 placeholder="••••••••"
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
@@ -793,14 +852,38 @@ export default function DashboardPage() {
             <div className="flex-grow border-t border-white/10"></div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleStartFacebookOAuth}
-            className="w-full py-3 px-4 rounded-2xl bg-[#1877F2] hover:bg-[#166FE5] text-white text-xs font-bold transition shadow-lg flex items-center justify-center gap-2.5"
-          >
-            <FacebookIcon className="w-4 h-4" />
-            Conectar com Facebook (Meta Ads)
-          </button>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={handleStartFacebookOAuth}
+              className="w-full py-3 px-4 rounded-2xl bg-[#1877F2] hover:bg-[#166FE5] text-white text-xs font-bold transition shadow-lg flex items-center justify-center gap-2.5"
+            >
+              <FacebookIcon className="w-4 h-4" />
+              Conectar com Facebook (Meta Ads)
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleSaveLogin}
+              className={`w-full py-2.5 px-4 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-2 border ${
+                savedLoginActive
+                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/20"
+                  : "apple-pill-glass border-white/15 text-[#d1d1d6] hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              {savedLoginActive ? (
+                <>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  Login salvo neste navegador
+                </>
+              ) : (
+                <>
+                  <Check className="w-4 h-4 text-[#a1a1a6]" />
+                  Salvar login
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {oauthPickerModal}
