@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  encryptOAuthCookiePayload,
   exchangeCodeForLongLivedToken,
   fetchFacebookUserProfile,
   getMetaOAuthConfig,
+  META_OAUTH_PAYLOAD_COOKIE,
   META_OAUTH_SESSION_COOKIE,
   META_OAUTH_STATE_COOKIE,
 } from "@/lib/metaOAuth";
@@ -22,35 +24,35 @@ function redirectWithError(origin: string, code: string, detail?: string) {
 
 export async function GET(request: NextRequest) {
   const config = getMetaOAuthConfig(request);
-  const { searchParams } = new URL(request.url);
-
-  const errorParam = searchParams.get("error");
-  const errorReason = searchParams.get("error_description") || searchParams.get("error_reason");
-  if (errorParam) {
-    return redirectWithError(
-      config.origin,
-      errorParam === "access_denied" ? "cancelled" : "oauth_denied",
-      errorReason || undefined
-    );
-  }
-
-  if (!config.configured) {
-    return redirectWithError(config.origin, "missing_config");
-  }
-
-  const code = searchParams.get("code");
-  const state = searchParams.get("state");
-  const savedState = request.cookies.get(META_OAUTH_STATE_COOKIE)?.value;
-
-  if (!code) {
-    return redirectWithError(config.origin, "missing_code");
-  }
-
-  if (!state || !savedState || state !== savedState) {
-    return redirectWithError(config.origin, "invalid_state");
-  }
-
   try {
+    const { searchParams } = new URL(request.url);
+
+    const errorParam = searchParams.get("error");
+    const errorReason = searchParams.get("error_description") || searchParams.get("error_reason");
+    if (errorParam) {
+      return redirectWithError(
+        config.origin,
+        errorParam === "access_denied" ? "cancelled" : "oauth_denied",
+        errorReason || undefined
+      );
+    }
+
+    if (!config.configured) {
+      return redirectWithError(config.origin, "missing_config");
+    }
+
+    const code = searchParams.get("code");
+    const state = searchParams.get("state");
+    const savedState = request.cookies.get(META_OAUTH_STATE_COOKIE)?.value;
+
+    if (!code) {
+      return redirectWithError(config.origin, "missing_code");
+    }
+
+    if (!state || !savedState || state !== savedState) {
+      return redirectWithError(config.origin, "invalid_state");
+    }
+
     const { accessToken, expiresAt } = await exchangeCodeForLongLivedToken({
       code,
       appId: config.appId,
@@ -89,13 +91,19 @@ export async function GET(request: NextRequest) {
 
     const response = NextResponse.redirect(successUrl);
     response.cookies.delete(META_OAUTH_STATE_COOKIE);
-    response.cookies.set(META_OAUTH_SESSION_COOKIE, session.sessionId, {
+    const cookieOpts = {
       httpOnly: true,
-      sameSite: "lax",
+      sameSite: "lax" as const,
       secure: config.origin.startsWith("https://"),
       path: "/",
       maxAge: 60 * 15, // 15 minutos para escolher as contas
-    });
+    };
+    response.cookies.set(META_OAUTH_SESSION_COOKIE, session.sessionId, cookieOpts);
+
+    const encryptedPayload = encryptOAuthCookiePayload(session);
+    if (encryptedPayload) {
+      response.cookies.set(META_OAUTH_PAYLOAD_COOKIE, encryptedPayload, cookieOpts);
+    }
 
     return response;
   } catch (err: any) {

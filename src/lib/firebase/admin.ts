@@ -2,29 +2,63 @@ import { getApps, initializeApp, cert, App } from "firebase-admin/app";
 import { getFirestore, Firestore } from "firebase-admin/firestore";
 import { getAuth, Auth } from "firebase-admin/auth";
 
-let app: App;
-
-if (!getApps().length) {
-  const privateKey = process.env.FIREBASE_PRIVATE_KEY
-    ? process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n")
-    : undefined;
-
-  if (process.env.FIREBASE_PROJECT_ID && process.env.FIREBASE_CLIENT_EMAIL && privateKey) {
-    app = initializeApp({
-      credential: cert({
-        projectId: process.env.FIREBASE_PROJECT_ID,
-        clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-        privateKey,
-      }),
-    });
-  } else {
-    app = initializeApp({
-      projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "demo-project",
-    });
+function normalizePrivateKey(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  let cleaned = raw.trim();
+  // Remove aspas extras caso tenha sido colado do .env.local na Vercel com "..." ou '...'
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1);
   }
-} else {
-  app = getApps()[0];
+  cleaned = cleaned.replace(/\\n/g, "\n").replace(/\r\n/g, "\n").trim();
+  return cleaned || undefined;
 }
 
-export const adminDb: Firestore = getFirestore(app);
-export const adminAuth: Auth = getAuth(app);
+let app: App | null = null;
+let firestoreInstance: Firestore | null = null;
+let authInstance: Auth | null = null;
+let initializedWithCert = false;
+
+try {
+  if (!getApps().length) {
+    const projectId = process.env.FIREBASE_PROJECT_ID?.trim().replace(/^["']|["']$/g, "");
+    const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim().replace(/^["']|["']$/g, "");
+    const privateKey = normalizePrivateKey(process.env.FIREBASE_PRIVATE_KEY);
+
+    if (projectId && clientEmail && privateKey && privateKey.includes("BEGIN")) {
+      app = initializeApp({
+        credential: cert({
+          projectId,
+          clientEmail,
+          privateKey,
+        }),
+      });
+      initializedWithCert = true;
+    } else {
+      app = initializeApp({
+        projectId:
+          projectId ||
+          process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim().replace(/^["']|["']$/g, "") ||
+          "demo-project",
+      });
+    }
+  } else {
+    app = getApps()[0];
+    initializedWithCert = Boolean(
+      process.env.FIREBASE_PROJECT_ID &&
+        process.env.FIREBASE_CLIENT_EMAIL &&
+        process.env.FIREBASE_PRIVATE_KEY
+    );
+  }
+
+  firestoreInstance = getFirestore(app);
+  authInstance = getAuth(app);
+} catch (err) {
+  console.error("Falha ao inicializar Firebase Admin SDK (seguindo em modo fallback):", err);
+}
+
+export const isFirebaseAdminReady: boolean = Boolean(initializedWithCert && firestoreInstance);
+export const adminDb: Firestore = firestoreInstance as Firestore;
+export const adminAuth: Auth = authInstance as Auth;

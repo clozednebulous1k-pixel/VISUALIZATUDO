@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { META_OAUTH_SESSION_COOKIE } from "@/lib/metaOAuth";
+import {
+  decryptOAuthCookiePayload,
+  META_OAUTH_PAYLOAD_COOKIE,
+  META_OAUTH_SESSION_COOKIE,
+} from "@/lib/metaOAuth";
 import {
   deletePendingOAuthSession,
   getPendingOAuthSession,
+  PendingOAuthSession,
   toPublicAccount,
   upsertConnectedAccount,
 } from "@/services/connectedAccountsStore";
@@ -10,20 +15,26 @@ import { formatAdAccountId } from "@/services/metaAdsService";
 
 export async function POST(request: NextRequest) {
   const sessionId = request.cookies.get(META_OAUTH_SESSION_COOKIE)?.value;
-  if (!sessionId) {
-    return NextResponse.json(
-      { error: "Sessão do Facebook não encontrada ou expirada. Faça login novamente." },
-      { status: 401 }
-    );
+  const fallbackPayload = request.cookies.get(META_OAUTH_PAYLOAD_COOKIE)?.value;
+
+  let session: PendingOAuthSession | null = sessionId
+    ? await getPendingOAuthSession(sessionId)
+    : null;
+
+  if (!session && fallbackPayload) {
+    const decoded = decryptOAuthCookiePayload<PendingOAuthSession>(fallbackPayload);
+    if (decoded && decoded.expiresAt > Date.now()) {
+      session = decoded;
+    }
   }
 
-  const session = await getPendingOAuthSession(sessionId);
   if (!session) {
     const res = NextResponse.json(
       { error: "Sessão do Facebook expirada. Faça login novamente." },
       { status: 401 }
     );
     res.cookies.delete(META_OAUTH_SESSION_COOKIE);
+    res.cookies.delete(META_OAUTH_PAYLOAD_COOKIE);
     return res;
   }
 
@@ -70,13 +81,16 @@ export async function POST(request: NextRequest) {
       saved.push(toPublicAccount(record));
     }
 
-    await deletePendingOAuthSession(sessionId);
+    if (sessionId) {
+      await deletePendingOAuthSession(sessionId);
+    }
 
     const response = NextResponse.json({
       success: true,
       connectedAccounts: saved,
     });
     response.cookies.delete(META_OAUTH_SESSION_COOKIE);
+    response.cookies.delete(META_OAUTH_PAYLOAD_COOKIE);
     return response;
   } catch (err: any) {
     console.error("Erro ao confirmar contas Meta OAuth:", err);

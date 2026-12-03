@@ -1,26 +1,37 @@
 import { NextRequest, NextResponse } from "next/server";
-import { META_OAUTH_SESSION_COOKIE } from "@/lib/metaOAuth";
+import {
+  decryptOAuthCookiePayload,
+  META_OAUTH_PAYLOAD_COOKIE,
+  META_OAUTH_SESSION_COOKIE,
+} from "@/lib/metaOAuth";
 import {
   deletePendingOAuthSession,
   getPendingOAuthSession,
+  PendingOAuthSession,
 } from "@/services/connectedAccountsStore";
 
 export async function GET(request: NextRequest) {
   const sessionId = request.cookies.get(META_OAUTH_SESSION_COOKIE)?.value;
-  if (!sessionId) {
-    return NextResponse.json(
-      { error: "Nenhuma sessão de autenticação do Facebook encontrada ou sessão expirada." },
-      { status: 404 }
-    );
+  const fallbackPayload = request.cookies.get(META_OAUTH_PAYLOAD_COOKIE)?.value;
+
+  let session: PendingOAuthSession | null = sessionId
+    ? await getPendingOAuthSession(sessionId)
+    : null;
+
+  if (!session && fallbackPayload) {
+    const decoded = decryptOAuthCookiePayload<PendingOAuthSession>(fallbackPayload);
+    if (decoded && decoded.expiresAt > Date.now()) {
+      session = decoded;
+    }
   }
 
-  const session = await getPendingOAuthSession(sessionId);
   if (!session) {
     const res = NextResponse.json(
       { error: "Sessão do Facebook expirada. Clique novamente em Conectar com Facebook." },
       { status: 404 }
     );
     res.cookies.delete(META_OAUTH_SESSION_COOKIE);
+    res.cookies.delete(META_OAUTH_PAYLOAD_COOKIE);
     return res;
   }
 
@@ -42,5 +53,6 @@ export async function DELETE(request: NextRequest) {
   }
   const res = NextResponse.json({ success: true });
   res.cookies.delete(META_OAUTH_SESSION_COOKIE);
+  res.cookies.delete(META_OAUTH_PAYLOAD_COOKIE);
   return res;
 }

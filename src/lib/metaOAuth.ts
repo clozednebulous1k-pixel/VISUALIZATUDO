@@ -1,9 +1,51 @@
+import crypto from "node:crypto";
 import type { NextRequest } from "next/server";
 
 export const META_API_VERSION = process.env.META_API_VERSION || "v21.0";
 export const META_GRAPH_BASE = `https://graph.facebook.com/${META_API_VERSION}`;
 export const META_OAUTH_STATE_COOKIE = "meta_oauth_state";
 export const META_OAUTH_SESSION_COOKIE = "meta_oauth_session";
+export const META_OAUTH_PAYLOAD_COOKIE = "meta_oauth_payload";
+
+function getCookieCipherKey(): Buffer {
+  const secret =
+    process.env.META_APP_SECRET?.trim() ||
+    process.env.FIREBASE_PRIVATE_KEY?.trim() ||
+    "visualizatudo-oauth-fallback-key";
+  return crypto.createHash("sha256").update(secret).digest();
+}
+
+export function encryptOAuthCookiePayload(data: unknown): string | null {
+  try {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", getCookieCipherKey(), iv);
+    const plaintext = Buffer.from(JSON.stringify(data), "utf-8");
+    const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    const packed = Buffer.concat([iv, tag, encrypted]).toString("base64url");
+    // Respeita limite de 4KB de cookies HTTP
+    return packed.length <= 3600 ? packed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function decryptOAuthCookiePayload<T>(packed?: string): T | null {
+  if (!packed) return null;
+  try {
+    const buf = Buffer.from(packed, "base64url");
+    if (buf.length < 28) return null;
+    const iv = buf.subarray(0, 12);
+    const tag = buf.subarray(12, 28);
+    const encrypted = buf.subarray(28);
+    const decipher = crypto.createDecipheriv("aes-256-gcm", getCookieCipherKey(), iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf-8");
+    return JSON.parse(decrypted) as T;
+  } catch {
+    return null;
+  }
+}
 
 export function getMetaOAuthConfig(request?: NextRequest | Request) {
   const appId = process.env.META_APP_ID?.trim() || "";

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { adminDb } from "@/lib/firebase/admin";
+import { adminDb, isFirebaseAdminReady } from "@/lib/firebase/admin";
 import { formatAdAccountId } from "@/services/metaAdsService";
 
 export interface ConnectedAdAccountRecord {
@@ -54,11 +54,7 @@ const FIRESTORE_PENDING_COLLECTION = "meta_oauth_pending";
 const PENDING_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
 function hasFirebaseAdminConfig(): boolean {
-  return Boolean(
-    process.env.FIREBASE_PROJECT_ID &&
-      process.env.FIREBASE_CLIENT_EMAIL &&
-      process.env.FIREBASE_PRIVATE_KEY
-  );
+  return isFirebaseAdminReady && Boolean(adminDb);
 }
 
 function readJsonFile<T>(filePath: string, fallback: T): T {
