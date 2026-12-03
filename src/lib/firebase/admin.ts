@@ -1,5 +1,5 @@
 import { getApps, initializeApp, cert, App } from "firebase-admin/app";
-import { getFirestore, Firestore } from "firebase-admin/firestore";
+import { getFirestore, initializeFirestore, Firestore } from "firebase-admin/firestore";
 import { getAuth, Auth } from "firebase-admin/auth";
 
 function normalizePrivateKey(raw?: string): string | undefined {
@@ -44,6 +44,9 @@ try {
           "demo-project",
       });
     }
+
+    // Usa transporte HTTP/REST (preferRest) para evitar erros de gRPC/.proto em serverless (Vercel)
+    firestoreInstance = initializeFirestore(app, { preferRest: true });
   } else {
     app = getApps()[0];
     initializedWithCert = Boolean(
@@ -51,9 +54,9 @@ try {
         process.env.FIREBASE_CLIENT_EMAIL &&
         process.env.FIREBASE_PRIVATE_KEY
     );
+    firestoreInstance = getFirestore(app);
   }
 
-  firestoreInstance = getFirestore(app);
   authInstance = getAuth(app);
 } catch (err) {
   console.error("Falha ao inicializar Firebase Admin SDK (seguindo em modo fallback):", err);

@@ -47,21 +47,27 @@ export function decryptOAuthCookiePayload<T>(packed?: string): T | null {
   }
 }
 
-export function getMetaOAuthConfig(request?: NextRequest | Request) {
-  const appId = process.env.META_APP_ID?.trim() || "";
-  const appSecret = process.env.META_APP_SECRET?.trim() || "";
-  const scopes =
-    process.env.META_OAUTH_SCOPES?.trim() || "ads_read";
+function normalizeOrigin(raw?: string): string {
+  if (!raw) return "";
+  const cleaned = raw.trim().replace(/^["']|["']$/g, "").replace(/\/+$/, "");
+  if (!cleaned) return "";
+  if (cleaned.startsWith("http://") || cleaned.startsWith("https://")) {
+    return cleaned;
+  }
+  return `https://${cleaned}`;
+}
 
-  let origin = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") || "";
+export function getMetaOAuthConfig(request?: NextRequest | Request) {
+  const appId = process.env.META_APP_ID?.trim().replace(/^["']|["']$/g, "") || "";
+  const appSecret = process.env.META_APP_SECRET?.trim().replace(/^["']|["']$/g, "") || "";
+  const scopes =
+    process.env.META_OAUTH_SCOPES?.trim().replace(/^["']|["']$/g, "") || "ads_read";
+
+  let origin = normalizeOrigin(process.env.NEXT_PUBLIC_APP_URL);
   if (request) {
-    try {
-      const reqUrl = new URL(request.url);
-      if (reqUrl.origin && reqUrl.origin !== "null") {
-        origin = reqUrl.origin;
-      }
-    } catch {
-      // mantém fallback do NEXT_PUBLIC_APP_URL
+    const reqUrl = new URL(request.url);
+    if (reqUrl.origin && reqUrl.origin !== "null") {
+      origin = reqUrl.origin;
     }
   }
   if (!origin) {

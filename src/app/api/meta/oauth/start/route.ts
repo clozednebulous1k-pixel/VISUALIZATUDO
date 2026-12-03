@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { NextRequest, NextResponse } from "next/server";
+import { connection, NextRequest, NextResponse } from "next/server";
 import {
   getMetaOAuthConfig,
   META_API_VERSION,
@@ -7,6 +7,7 @@ import {
 } from "@/lib/metaOAuth";
 
 export async function GET(request: NextRequest) {
+  await connection();
   const config = getMetaOAuthConfig(request);
 
   if (!config.configured) {

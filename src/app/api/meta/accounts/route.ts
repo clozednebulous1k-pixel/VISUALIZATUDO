@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { connection, NextRequest, NextResponse } from "next/server";
 import { fetchUserAdAccounts, formatAdAccountId } from "@/services/metaAdsService";
 import {
   listConnectedAccounts,
@@ -31,6 +31,7 @@ const DEFAULT_FALLBACK_ACCOUNTS = [
 ];
 
 export async function GET() {
+  await connection();
   const storedRecords = await listConnectedAccounts();
   const storedPublic = storedRecords.map(toPublicAccount);
 

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { formatAdAccountId } from "@/services/metaAdsService";
 import { resolveTokenForAccount } from "@/services/connectedAccountsStore";
 
@@ -6,6 +6,7 @@ const META_API_VERSION = process.env.META_API_VERSION || "v21.0";
 const META_BASE_URL = `https://graph.facebook.com/${META_API_VERSION}`;
 
 export async function GET(request: Request) {
+  await connection();
   const { searchParams } = new URL(request.url);
   const adAccountId = searchParams.get("adAccountId") || "act_1778751136912169";
   const token = await resolveTokenForAccount(adAccountId);

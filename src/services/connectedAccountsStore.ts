@@ -57,6 +57,22 @@ function hasFirebaseAdminConfig(): boolean {
   return isFirebaseAdminReady && Boolean(adminDb);
 }
 
+function withTimeout<T>(promise: Promise<T>, ms = 4000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Timeout após ${ms}ms`)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 function readJsonFile<T>(filePath: string, fallback: T): T {
   try {
     if (!fs.existsSync(filePath)) return fallback;
@@ -95,7 +111,7 @@ export async function listConnectedAccounts(): Promise<ConnectedAdAccountRecord[
 
   if (hasFirebaseAdminConfig()) {
     try {
-      const snap = await adminDb.collection(FIRESTORE_COLLECTION).get();
+      const snap = await withTimeout(adminDb.collection(FIRESTORE_COLLECTION).get());
       for (const doc of snap.docs) {
         const data = doc.data() as ConnectedAdAccountRecord;
         if (data?.adAccountId) {
@@ -147,9 +163,11 @@ export async function upsertConnectedAccount(
       const firestorePayload = Object.fromEntries(
         Object.entries(record).filter(([, value]) => value !== undefined)
       );
-      await adminDb.collection(FIRESTORE_COLLECTION).doc(normalizedId).set(firestorePayload, {
-        merge: true,
-      });
+      await withTimeout(
+        adminDb.collection(FIRESTORE_COLLECTION).doc(normalizedId).set(firestorePayload, {
+          merge: true,
+        })
+      );
     } catch (err) {
       console.warn("Firestore write fallback (salvo localmente):", err);
     }
@@ -167,7 +185,7 @@ export async function removeConnectedAccount(adAccountId: string): Promise<void>
 
   if (hasFirebaseAdminConfig()) {
     try {
-      await adminDb.collection(FIRESTORE_COLLECTION).doc(normalizedId).delete();
+      await withTimeout(adminDb.collection(FIRESTORE_COLLECTION).doc(normalizedId).delete());
     } catch (err) {
       console.warn("Firestore delete fallback:", err);
     }
@@ -254,7 +272,9 @@ export async function createPendingOAuthSession(
       const firestorePayload = Object.fromEntries(
         Object.entries(session).filter(([, value]) => value !== undefined)
       );
-      await adminDb.collection(FIRESTORE_PENDING_COLLECTION).doc(sessionId).set(firestorePayload);
+      await withTimeout(
+        adminDb.collection(FIRESTORE_PENDING_COLLECTION).doc(sessionId).set(firestorePayload)
+      );
     } catch (err) {
       console.warn("Firestore pending OAuth write fallback:", err);
     }
@@ -273,7 +293,9 @@ export async function getPendingOAuthSession(
 
   if (!session && hasFirebaseAdminConfig()) {
     try {
-      const doc = await adminDb.collection(FIRESTORE_PENDING_COLLECTION).doc(sessionId).get();
+      const doc = await withTimeout(
+        adminDb.collection(FIRESTORE_PENDING_COLLECTION).doc(sessionId).get()
+      );
       if (doc.exists) {
         session = doc.data() as PendingOAuthSession;
       }
@@ -297,7 +319,7 @@ export async function deletePendingOAuthSession(sessionId: string): Promise<void
 
   if (hasFirebaseAdminConfig()) {
     try {
-      await adminDb.collection(FIRESTORE_PENDING_COLLECTION).doc(sessionId).delete();
+      await withTimeout(adminDb.collection(FIRESTORE_PENDING_COLLECTION).doc(sessionId).delete());
     } catch (err) {
       console.warn("Firestore pending OAuth delete fallback:", err);
     }

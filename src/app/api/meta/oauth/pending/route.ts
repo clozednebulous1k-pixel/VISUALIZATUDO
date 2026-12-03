@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { connection, NextRequest, NextResponse } from "next/server";
 import {
   decryptOAuthCookiePayload,
   META_OAUTH_PAYLOAD_COOKIE,
@@ -11,6 +11,7 @@ import {
 } from "@/services/connectedAccountsStore";
 
 export async function GET(request: NextRequest) {
+  await connection();
   const sessionId = request.cookies.get(META_OAUTH_SESSION_COOKIE)?.value;
   const fallbackPayload = request.cookies.get(META_OAUTH_PAYLOAD_COOKIE)?.value;
 

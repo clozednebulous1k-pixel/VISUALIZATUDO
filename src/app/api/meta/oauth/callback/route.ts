@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { connection, NextRequest, NextResponse } from "next/server";
 import {
   encryptOAuthCookiePayload,
   exchangeCodeForLongLivedToken,
@@ -23,6 +23,7 @@ function redirectWithError(origin: string, code: string, detail?: string) {
 }
 
 export async function GET(request: NextRequest) {
+  await connection();
   const config = getMetaOAuthConfig(request);
   try {
     const { searchParams } = new URL(request.url);
