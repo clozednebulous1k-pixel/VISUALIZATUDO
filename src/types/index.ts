@@ -33,9 +33,18 @@ export interface MetricSummary {
   purchases: number;
   leads: number;
   messages: number;
+  messagingReplies?: number;
+  messagingConnections?: number;
   costPerMessage: number;
+  costPerLead?: number;
+  messageRate?: number; // % de cliques que viraram mensagem
   reach: number;
+  frequency?: number;
   clicks: number;
+  linkClicks?: number;
+  landingPageViews?: number;
+  postEngagement?: number;
+  videoViews?: number;
   impressions: number;
   cpc: number;
   cpm: number;

@@ -95,6 +95,62 @@ export function decryptOAuthCookiePayload<T>(packed?: string): T | null {
   }
 }
 
+export interface ReportSharePayload {
+  adAccountId: string;
+  accountName: string;
+  iat: number;
+}
+
+/**
+ * Gera um token assinado (HMAC-SHA256) somente-leitura para compartilhar o relatório
+ * de uma conta de anúncios específica sem expor tokens da Meta nem precisar gravar no Firestore.
+ */
+export function createReportShareToken(params: {
+  adAccountId: string;
+  accountName: string;
+}): string {
+  const payloadObj = {
+    a: params.adAccountId,
+    n: params.accountName.slice(0, 80),
+    iat: Date.now(),
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payloadObj), "utf-8").toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", getCookieCipherKey())
+    .update(encodedPayload)
+    .digest("base64url");
+  return `${encodedPayload}.${sig}`;
+}
+
+export function verifyReportShareToken(token?: string | null): ReportSharePayload | null {
+  if (!token || !token.includes(".")) return null;
+  try {
+    const [encodedPayload, providedSig] = token.split(".");
+    if (!encodedPayload || !providedSig) return null;
+    const expectedSig = crypto
+      .createHmac("sha256", getCookieCipherKey())
+      .update(encodedPayload)
+      .digest("base64url");
+
+    const a = Buffer.from(providedSig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return null;
+    }
+
+    const parsed = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf-8"));
+    if (!parsed?.a) return null;
+
+    return {
+      adAccountId: String(parsed.a),
+      accountName: String(parsed.n || parsed.a),
+      iat: Number(parsed.iat || 0),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function normalizeOrigin(raw?: string): string {
   if (!raw) return "";
   const cleaned = raw.trim().replace(/^["']|["']$/g, "").replace(/\/+$/, "");

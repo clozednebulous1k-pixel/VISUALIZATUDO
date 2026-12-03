@@ -60,6 +60,47 @@ export function parseMessages(actions?: Array<{ action_type: string; value: stri
 }
 
 /**
+ * Extrai métricas extras de ações da Meta (respostas, conexões de mensagem, cliques no link,
+ * visualizações de página, engajamento e visualizações de vídeo)
+ */
+export function parseExtendedActions(actions?: Array<{ action_type: string; value: string | number }>) {
+  if (!actions || !Array.isArray(actions)) {
+    return {
+      messagingReplies: 0,
+      messagingConnections: 0,
+      linkClicks: 0,
+      landingPageViews: 0,
+      postEngagement: 0,
+      videoViews: 0,
+    };
+  }
+
+  const findExact = (types: string[]) => {
+    for (const t of types) {
+      const m = actions.find((a) => a.action_type === t);
+      if (m) return Number(m.value || 0);
+    }
+    return 0;
+  };
+
+  return {
+    messagingReplies: findExact([
+      "onsite_conversion.messaging_first_reply",
+      "messaging_first_reply",
+      "onsite_conversion.messaging_conversation_replied_7d",
+    ]),
+    messagingConnections: findExact([
+      "onsite_conversion.total_messaging_connection",
+      "onsite_conversion.messaging_user_depth_2_message_send",
+    ]),
+    linkClicks: findExact(["link_click", "outbound_click"]),
+    landingPageViews: findExact(["landing_page_view", "omni_landing_page_view"]),
+    postEngagement: findExact(["post_engagement", "page_engagement"]),
+    videoViews: findExact(["video_view"]),
+  };
+}
+
+/**
  * Busca todas as BMs e contas de anúncios às quais o token tem acesso
  */
 export async function fetchUserAdAccounts(accessToken: string) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { 
   TrendingUp, 
@@ -26,7 +26,10 @@ import {
   Copy,
   Check,
   Link2,
-  MessageCircle
+  MessageCircle,
+  Share2,
+  ExternalLink,
+  Calendar
 } from "lucide-react";
 import { 
   ResponsiveContainer, 
@@ -96,10 +99,19 @@ export default function DashboardPage() {
   const [datePreset, setDatePreset] = useState<"today" | "last_7d" | "last_30d" | "maximum">("maximum");
   const [chartMode, setChartMode] = useState<"messages" | "revenue">("messages");
   const [summary, setSummary] = useState<MetricSummary | null>(null);
+  const [todaySummary, setTodaySummary] = useState<MetricSummary | null>(null);
   const [dailyData, setDailyData] = useState<DailyInsight[]>([]);
   const [campaigns, setCampaigns] = useState<(CampaignInsight & { hasSales?: boolean })[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [insightsError, setInsightsError] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
+
+  // Modal Link de Relatório Compartilhável (somente leitura para o cliente do cliente)
+  const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+  const [shareLoading, setShareLoading] = useState(false);
+  const [shareUrl, setShareUrl] = useState("");
+  const [shareError, setShareError] = useState<string | null>(null);
+  const [shareCopied, setShareCopied] = useState(false);
 
   // Admin Modals
   const [isCampModalOpen, setIsCampModalOpen] = useState(false);
@@ -243,6 +255,7 @@ export default function DashboardPage() {
     const targetAccountId = overrideAccountId || selectedCompanyId || currentCompany?.adAccountId;
     const activePreset = overridePreset || datePreset;
     const refreshParam = forceRefresh ? "&refresh=1" : "";
+    const reqSeq = ++loadSeqRef.current;
     setLoading(true);
     setInsightsError(null);
     try {
@@ -260,12 +273,22 @@ export default function DashboardPage() {
         accountsRes.json(),
       ]);
 
+      // Ignora respostas atrasadas de uma conta anterior (evita erro antigo sobrescrever a conta atual)
+      if (reqSeq !== loadSeqRef.current) return;
+
       if (insightsData.error) {
         setInsightsError(insightsData.error);
+      } else {
+        setInsightsError(null);
       }
       setSummary(insightsData.summary || null);
+      setTodaySummary(insightsData.today || null);
       setDailyData(insightsData.daily || []);
-      setCampaigns(Array.isArray(campsData) ? campsData : []);
+      setCampaigns(
+        Array.isArray(campsData) && campsData.length > 0
+          ? campsData
+          : insightsData.campaigns || []
+      );
       if (clientsData.clients) setClientsList(clientsData.clients);
       if (accountsData.accounts && accountsData.accounts.length > 0) {
         setCompanies(accountsData.accounts);
@@ -273,7 +296,50 @@ export default function DashboardPage() {
     } catch (e) {
       console.error(e);
     } finally {
-      setLoading(false);
+      if (reqSeq === loadSeqRef.current) {
+        setLoading(false);
+      }
+    }
+  };
+
+  const handleGenerateShareLink = async () => {
+    const targetId = currentCompany?.adAccountId || selectedCompanyId;
+    const targetName = currentCompany?.name || targetId;
+    setIsShareModalOpen(true);
+    setShareLoading(true);
+    setShareError(null);
+    setShareUrl("");
+    setShareCopied(false);
+
+    try {
+      const res = await fetch("/api/meta/share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          adAccountId: targetId,
+          accountName: targetName,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || "Não foi possível gerar o link do relatório.");
+      }
+      setShareUrl(data.shareUrl);
+    } catch (err: any) {
+      setShareError(err?.message || "Erro ao gerar link compartilhável.");
+    } finally {
+      setShareLoading(false);
+    }
+  };
+
+  const handleCopyShareUrl = async () => {
+    if (!shareUrl) return;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 2500);
+    } catch {
+      // ignora
     }
   };
 
@@ -946,6 +1012,17 @@ export default function DashboardPage() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
+              onClick={handleGenerateShareLink}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full apple-pill-glass border border-cyan-400/30 text-cyan-300 hover:bg-cyan-500/15 text-xs font-bold transition shadow-md"
+              title="Gerar link de relatório somente leitura para enviar ao cliente final"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Link de Relatório</span>
+              <span className="sm:hidden">Relatório</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleStartFacebookOAuth}
               className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#1877F2] hover:bg-[#166FE5] text-white text-xs font-bold transition shadow-md"
               title="Conectar outra conta de anúncios via login do Facebook"
@@ -1145,6 +1222,85 @@ export default function DashboardPage() {
               </div>
             </div>
 
+            {/* DESTAQUE DE HOJE (MENSAGENS DO DIA AO VIVO) */}
+            <div className="apple-liquid-glass rounded-[28px] p-5 border border-cyan-500/25 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-cyan-400" />
+                  <h2 className="text-xs font-bold text-white uppercase tracking-wider">
+                    Resultados de Hoje (Ao Vivo)
+                  </h2>
+                </div>
+                <span className="text-[11px] text-[#a1a1a6]">
+                  Total de conversões por mensagem enviadas no dia de hoje
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-2xl bg-cyan-500/10 border border-cyan-500/25 p-4">
+                  <p className="text-[10px] uppercase tracking-wider text-cyan-300 font-semibold">
+                    Mensagens Hoje
+                  </p>
+                  <p className="text-2xl font-black text-cyan-300 mt-1">
+                    {(todaySummary?.messages || 0).toLocaleString("pt-BR")}
+                  </p>
+                  <p className="text-[11px] text-[#a1a1a6] mt-1">
+                    Custo/Msg:{" "}
+                    <strong className="text-white">
+                      {todaySummary?.costPerMessage
+                        ? formatCurrencyDecimals(todaySummary.costPerMessage)
+                        : "R$ 0,00"}
+                    </strong>
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4">
+                  <p className="text-[10px] uppercase tracking-wider text-[#a1a1a6] font-semibold">
+                    Gasto Hoje
+                  </p>
+                  <p className="text-2xl font-black text-white mt-1">
+                    {formatCurrencyDecimals(todaySummary?.spend || 0)}
+                  </p>
+                  <p className="text-[11px] text-[#a1a1a6] mt-1">
+                    CPM:{" "}
+                    <strong className="text-white">
+                      {formatCurrencyDecimals(todaySummary?.cpm || 0)}
+                    </strong>
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4">
+                  <p className="text-[10px] uppercase tracking-wider text-[#a1a1a6] font-semibold">
+                    Impressões Hoje
+                  </p>
+                  <p className="text-2xl font-black text-white mt-1">
+                    {(todaySummary?.impressions || 0).toLocaleString("pt-BR")}
+                  </p>
+                  <p className="text-[11px] text-[#a1a1a6] mt-1">
+                    Alcance:{" "}
+                    <strong className="text-white">
+                      {(todaySummary?.reach || 0).toLocaleString("pt-BR")}
+                    </strong>
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4">
+                  <p className="text-[10px] uppercase tracking-wider text-[#a1a1a6] font-semibold">
+                    Cliques Hoje
+                  </p>
+                  <p className="text-2xl font-black text-white mt-1">
+                    {(todaySummary?.clicks || 0).toLocaleString("pt-BR")}
+                  </p>
+                  <p className="text-[11px] text-[#a1a1a6] mt-1">
+                    CTR:{" "}
+                    <strong className="text-amber-300">
+                      {(todaySummary?.ctr || 0).toFixed(2)}%
+                    </strong>
+                  </p>
+                </div>
+              </div>
+            </div>
+
             {/* 6 CARDS DE MÉTRICAS PRINCIPAIS (MENSAGENS, IMPRESSÕES, GASTO, CLIQUES, FATURAMENTO, ROAS) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {/* Mensagens Iniciadas */}
@@ -1159,17 +1315,19 @@ export default function DashboardPage() {
                   {summary ? (summary.messages || 0).toLocaleString("pt-BR") : 0}
                 </div>
                 <p className="text-[11px] text-[#a1a1a6]">
-                  Custo/Mensagem:{" "}
+                  Custo/Msg:{" "}
                   <span className="text-white font-semibold">
                     {summary?.costPerMessage ? formatCurrencyDecimals(summary.costPerMessage) : "R$ 0,00"}
-                  </span>
+                  </span>{" "}
+                  • Taxa:{" "}
+                  <span className="text-cyan-300 font-semibold">{summary?.messageRate || 0}%</span>
                 </p>
               </div>
 
               {/* Impressões & Alcance */}
               <div className="apple-liquid-glass rounded-[24px] p-6 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs uppercase tracking-wider text-[#a1a1a6] font-semibold">Impressões</span>
+                  <span className="text-xs uppercase tracking-wider text-[#a1a1a6] font-semibold">Impressões & Alcance</span>
                   <div className="w-8 h-8 rounded-full apple-pill-glass flex items-center justify-center">
                     <Eye className="w-4 h-4 text-amber-400" />
                   </div>
@@ -1179,7 +1337,8 @@ export default function DashboardPage() {
                 </div>
                 <p className="text-[11px] text-[#a1a1a6]">
                   Alcance:{" "}
-                  <span className="text-white font-semibold">{(summary?.reach || 0).toLocaleString("pt-BR")}</span> • CTR:{" "}
+                  <span className="text-white font-semibold">{(summary?.reach || 0).toLocaleString("pt-BR")}</span> • Freq:{" "}
+                  <span className="text-white font-semibold">{(summary?.frequency || 0).toFixed(2)}x</span> • CTR:{" "}
                   <span className="text-amber-300 font-semibold">{(summary?.ctr || 0).toFixed(2)}%</span>
                 </p>
               </div>
@@ -1201,10 +1360,10 @@ export default function DashboardPage() {
                 </p>
               </div>
 
-              {/* Cliques e Leads */}
+              {/* Cliques, Engajamento e Leads */}
               <div className="apple-liquid-glass rounded-[24px] p-6 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs uppercase tracking-wider text-[#a1a1a6] font-semibold">Cliques & Leads</span>
+                  <span className="text-xs uppercase tracking-wider text-[#a1a1a6] font-semibold">Cliques & Engajamento</span>
                   <div className="w-8 h-8 rounded-full apple-pill-glass flex items-center justify-center">
                     <MousePointer className="w-4 h-4 text-purple-400" />
                   </div>
@@ -1213,8 +1372,9 @@ export default function DashboardPage() {
                   {summary ? summary.clicks.toLocaleString("pt-BR") : 0}
                 </div>
                 <p className="text-[11px] text-[#a1a1a6]">
-                  <span className="text-blue-300 font-bold">{summary?.leads || 0} leads</span> • CPC:{" "}
-                  <span className="text-white font-semibold">{formatCurrencyDecimals(summary?.cpc || 0)}</span>
+                  Link: <span className="text-white font-semibold">{(summary?.linkClicks || 0).toLocaleString("pt-BR")}</span> •{" "}
+                  Engaj: <span className="text-purple-300 font-semibold">{(summary?.postEngagement || 0).toLocaleString("pt-BR")}</span> •{" "}
+                  <span className="text-blue-300 font-bold">{summary?.leads || 0} leads</span>
                 </p>
               </div>
 
@@ -1661,6 +1821,104 @@ export default function DashboardPage() {
       )}
 
       {oauthPickerModal}
+
+      {/* MODAL LINK DE RELATÓRIO COMPARTILHÁVEL (SOMENTE LEITURA) */}
+      {isShareModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xl">
+          <div className="apple-liquid-glass rounded-[32px] p-6 w-full max-w-lg space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-cyan-500/20 border border-cyan-400/30 flex items-center justify-center text-cyan-300 shrink-0">
+                  <Share2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-white">Link de Relatório Somente Leitura</h3>
+                  <p className="text-xs text-[#a1a1a6]">
+                    Envie para o cliente final ver apenas o dashboard de{" "}
+                    <strong className="text-white">{currentCompany?.name}</strong>
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsShareModalOpen(false)}
+                className="p-1.5 text-[#a1a1a6] hover:text-white rounded-full"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {shareLoading ? (
+              <div className="py-8 text-center space-y-3">
+                <RefreshCw className="w-6 h-6 text-cyan-400 animate-spin mx-auto" />
+                <p className="text-xs text-[#a1a1a6]">Gerando link seguro do relatório...</p>
+              </div>
+            ) : shareError ? (
+              <div className="rounded-2xl p-4 bg-rose-500/15 border border-rose-500/30 text-xs text-rose-200 flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>{shareError}</span>
+              </div>
+            ) : shareUrl ? (
+              <div className="space-y-4">
+                <div className="rounded-2xl p-3.5 bg-white/[0.04] border border-white/10 space-y-2">
+                  <p className="text-[10px] uppercase tracking-wider text-[#a1a1a6] font-semibold">
+                    Link exclusivo do relatório (sem login e sem botões de edição)
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={shareUrl}
+                      onFocus={(e) => e.target.select()}
+                      className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-[11px] font-mono text-white outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopyShareUrl}
+                      className="px-4 py-2 rounded-xl bg-white text-black text-xs font-bold hover:bg-neutral-200 transition flex items-center gap-1.5 shrink-0"
+                    >
+                      {shareCopied ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          Copiado
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          Copiar
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <a
+                    href={shareUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="py-2.5 px-4 rounded-2xl apple-pill-glass hover:bg-white/10 text-white text-xs font-semibold flex items-center justify-center gap-2 transition"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Abrir Relatório
+                  </a>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(
+                      `Olá! Segue o link do relatório ao vivo de anúncios (${currentCompany?.name}): ${shareUrl}`
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="py-2.5 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold flex items-center justify-center gap-2 transition"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    Enviar no WhatsApp
+                  </a>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
 
       {/* MODAL ADMIN: CRIAR CAMPANHA */}
       {isCampModalOpen && (
