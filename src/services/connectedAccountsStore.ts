@@ -102,7 +102,24 @@ export function toPublicAccount(record: ConnectedAdAccountRecord): PublicConnect
   };
 }
 
-export async function listConnectedAccounts(): Promise<ConnectedAdAccountRecord[]> {
+const ACCOUNTS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutos (protege a cota do Firebase Spark)
+const globalAccountsCache = globalThis as unknown as {
+  __connectedAccountsCache?: { items: ConnectedAdAccountRecord[]; expiresAt: number };
+};
+
+function invalidateAccountsCache() {
+  globalAccountsCache.__connectedAccountsCache = undefined;
+}
+
+export async function listConnectedAccounts(forceRefresh = false): Promise<ConnectedAdAccountRecord[]> {
+  if (
+    !forceRefresh &&
+    globalAccountsCache.__connectedAccountsCache &&
+    globalAccountsCache.__connectedAccountsCache.expiresAt > Date.now()
+  ) {
+    return globalAccountsCache.__connectedAccountsCache.items;
+  }
+
   const localMap = new Map<string, ConnectedAdAccountRecord>();
   const localRecords = readJsonFile<ConnectedAdAccountRecord[]>(ACCOUNTS_FILE, []);
   for (const item of localRecords) {
@@ -111,7 +128,7 @@ export async function listConnectedAccounts(): Promise<ConnectedAdAccountRecord[
 
   if (hasFirebaseAdminConfig()) {
     try {
-      const snap = await withTimeout(adminDb.collection(FIRESTORE_COLLECTION).get());
+      const snap = await withTimeout(adminDb.collection(FIRESTORE_COLLECTION).limit(200).get());
       for (const doc of snap.docs) {
         const data = doc.data() as ConnectedAdAccountRecord;
         if (data?.adAccountId) {
@@ -127,9 +144,16 @@ export async function listConnectedAccounts(): Promise<ConnectedAdAccountRecord[
     }
   }
 
-  return Array.from(localMap.values()).sort((a, b) =>
+  const items = Array.from(localMap.values()).sort((a, b) =>
     (b.updatedAt || b.createdAt || "").localeCompare(a.updatedAt || a.createdAt || "")
   );
+
+  globalAccountsCache.__connectedAccountsCache = {
+    items,
+    expiresAt: Date.now() + ACCOUNTS_CACHE_TTL_MS,
+  };
+
+  return items;
 }
 
 export async function upsertConnectedAccount(
@@ -173,6 +197,7 @@ export async function upsertConnectedAccount(
     }
   }
 
+  invalidateAccountsCache();
   return record;
 }
 
@@ -190,6 +215,7 @@ export async function removeConnectedAccount(adAccountId: string): Promise<void>
       console.warn("Firestore delete fallback:", err);
     }
   }
+  invalidateAccountsCache();
 }
 
 export async function getConnectedAccountById(

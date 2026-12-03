@@ -32,6 +32,9 @@ export interface MetricSummary {
   roas: number;
   purchases: number;
   leads: number;
+  messages: number;
+  costPerMessage: number;
+  reach: number;
   clicks: number;
   impressions: number;
   cpc: number;

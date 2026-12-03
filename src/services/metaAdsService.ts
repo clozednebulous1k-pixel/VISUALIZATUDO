@@ -32,11 +32,31 @@ function parseActionsAndValues(actions?: Array<{ action_type: string; value: str
 /**
  * Extrai quantidade de leads
  */
-function parseLeads(actions?: Array<{ action_type: string; value: string | number }>) {
+export function parseLeads(actions?: Array<{ action_type: string; value: string | number }>) {
   if (!actions || !Array.isArray(actions)) return 0;
   const leadTypes = ["lead", "omni_lead", "onsite_conversion.lead_grouped"];
   const match = actions.find((item) => leadTypes.includes(item.action_type));
   return match ? Number(match.value) : 0;
+}
+
+/**
+ * Extrai quantidade de conversas/mensagens iniciadas (WhatsApp, Direct, Messenger)
+ */
+export function parseMessages(actions?: Array<{ action_type: string; value: string | number }>): number {
+  if (!actions || !Array.isArray(actions)) return 0;
+  const priorityTypes = [
+    "onsite_conversion.messaging_conversation_started_7d",
+    "messaging_conversation_started_7d",
+    "onsite_conversion.total_messaging_connection",
+    "onsite_conversion.messaging_first_reply",
+    "messaging_first_reply",
+  ];
+  for (const type of priorityTypes) {
+    const match = actions.find((item) => item.action_type === type);
+    if (match) return Number(match.value || 0);
+  }
+  const fallback = actions.find((item) => item.action_type.includes("messaging_conversation_started"));
+  return fallback ? Number(fallback.value || 0) : 0;
 }
 
 /**
@@ -67,6 +87,7 @@ export async function fetchAccountInsights(
   const fields = [
     "spend",
     "impressions",
+    "reach",
     "clicks",
     "cpc",
     "cpm",
@@ -100,6 +121,9 @@ export async function fetchAccountInsights(
       roas: 0,
       purchases: 0,
       leads: 0,
+      messages: 0,
+      costPerMessage: 0,
+      reach: 0,
       clicks: 0,
       impressions: 0,
       cpc: 0,
@@ -112,6 +136,8 @@ export async function fetchAccountInsights(
   const revenue = parseActionsAndValues(row.action_values);
   const purchases = parseActionsAndValues(row.actions);
   const leads = parseLeads(row.actions);
+  const messages = parseMessages(row.actions);
+  const costPerMessage = messages > 0 ? Number((spend / messages).toFixed(2)) : 0;
   const roas = spend > 0 ? Number((revenue / spend).toFixed(2)) : 0;
 
   return {
@@ -120,6 +146,9 @@ export async function fetchAccountInsights(
     roas,
     purchases,
     leads,
+    messages,
+    costPerMessage,
+    reach: Number(row.reach || 0),
     clicks: Number(row.clicks || 0),
     impressions: Number(row.impressions || 0),
     cpc: Number(row.cpc || 0),
@@ -137,7 +166,7 @@ export async function fetchDailyInsights(
   dateRange: { since: string; until: string }
 ): Promise<DailyInsight[]> {
   const formattedId = formatAdAccountId(adAccountId);
-  const fields = "spend,clicks,impressions,actions,action_values";
+  const fields = "spend,clicks,impressions,reach,actions,action_values";
   const timeRange = JSON.stringify({
     since: dateRange.since,
     until: dateRange.until,
@@ -160,6 +189,8 @@ export async function fetchDailyInsights(
     const revenue = parseActionsAndValues(item.action_values);
     const purchases = parseActionsAndValues(item.actions);
     const leads = parseLeads(item.actions);
+    const messages = parseMessages(item.actions);
+    const costPerMessage = messages > 0 ? Number((spend / messages).toFixed(2)) : 0;
     const roas = spend > 0 ? Number((revenue / spend).toFixed(2)) : 0;
 
     return {
@@ -169,6 +200,9 @@ export async function fetchDailyInsights(
       roas,
       purchases,
       leads,
+      messages,
+      costPerMessage,
+      reach: Number(item.reach || 0),
       clicks: Number(item.clicks || 0),
       impressions: Number(item.impressions || 0),
       cpc: Number(item.cpc || 0),
@@ -194,7 +228,7 @@ export async function fetchCampaignsList(
 
   const url = `${META_BASE_URL}/${formattedId}/campaigns?fields=id,name,status,objective,insights.time_range(${encodeURIComponent(
     timeRange
-  )}){spend,clicks,impressions,cpc,cpm,ctr,actions,action_values}&limit=100&access_token=${accessToken}`;
+  )}){spend,clicks,impressions,reach,cpc,cpm,ctr,actions,action_values}&limit=100&access_token=${accessToken}`;
 
   const response = await fetch(url);
   const json = await response.json();
@@ -211,6 +245,8 @@ export async function fetchCampaignsList(
     const revenue = parseActionsAndValues(ins.action_values);
     const purchases = parseActionsAndValues(ins.actions);
     const leads = parseLeads(ins.actions);
+    const messages = parseMessages(ins.actions);
+    const costPerMessage = messages > 0 ? Number((spend / messages).toFixed(2)) : 0;
     const roas = spend > 0 ? Number((revenue / spend).toFixed(2)) : 0;
 
     return {
@@ -223,6 +259,9 @@ export async function fetchCampaignsList(
       roas,
       purchases,
       leads,
+      messages,
+      costPerMessage,
+      reach: Number(ins.reach || 0),
       clicks: Number(ins.clicks || 0),
       impressions: Number(ins.impressions || 0),
       cpc: Number(ins.cpc || 0),

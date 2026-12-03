@@ -25,7 +25,8 @@ import {
   AlertTriangle,
   Copy,
   Check,
-  Link2
+  Link2,
+  MessageCircle
 } from "lucide-react";
 import { 
   ResponsiveContainer, 
@@ -92,6 +93,8 @@ export default function DashboardPage() {
 
   // Metrics States
   const [loading, setLoading] = useState(true);
+  const [datePreset, setDatePreset] = useState<"today" | "last_7d" | "last_30d" | "maximum">("maximum");
+  const [chartMode, setChartMode] = useState<"messages" | "revenue">("messages");
   const [summary, setSummary] = useState<MetricSummary | null>(null);
   const [dailyData, setDailyData] = useState<DailyInsight[]>([]);
   const [campaigns, setCampaigns] = useState<(CampaignInsight & { hasSales?: boolean })[]>([]);
@@ -231,15 +234,21 @@ export default function DashboardPage() {
 
   const currentCompany = companies.find((c) => c.id === selectedCompanyId) || companies[0];
 
-  const loadData = async (overrideAccountId?: string) => {
+  const loadData = async (
+    overrideAccountId?: string,
+    overridePreset?: "today" | "last_7d" | "last_30d" | "maximum",
+    forceRefresh = false
+  ) => {
     if (!user) return;
     const targetAccountId = overrideAccountId || selectedCompanyId || currentCompany?.adAccountId;
+    const activePreset = overridePreset || datePreset;
+    const refreshParam = forceRefresh ? "&refresh=1" : "";
     setLoading(true);
     setInsightsError(null);
     try {
       const [insightsRes, campsRes, clientsRes, accountsRes] = await Promise.all([
-        fetch(`/api/meta/insights?adAccountId=${encodeURIComponent(targetAccountId)}`),
-        fetch(`/api/meta/campaigns?adAccountId=${encodeURIComponent(targetAccountId)}`),
+        fetch(`/api/meta/insights?adAccountId=${encodeURIComponent(targetAccountId)}&datePreset=${activePreset}${refreshParam}`),
+        fetch(`/api/meta/campaigns?adAccountId=${encodeURIComponent(targetAccountId)}&datePreset=${activePreset}${refreshParam}`),
         fetch(`/api/admin/clients`),
         fetch(`/api/meta/accounts`),
       ]);
@@ -433,7 +442,7 @@ export default function DashboardPage() {
 
   useEffect(() => {
     loadData();
-  }, [selectedCompanyId, user]);
+  }, [selectedCompanyId, user, datePreset]);
 
   const handleCreateCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -562,7 +571,8 @@ export default function DashboardPage() {
   // Traqueamento e Estatísticas
   const activeCount = campaigns.filter((c) => c.status === "ACTIVE").length;
   const soldCount = campaigns.filter((c) => c.purchases > 0 || c.revenue > 0).length;
-  const notSoldCount = campaigns.length - soldCount;
+  const msgCampCount = campaigns.filter((c) => (c.messages || 0) > 0).length;
+  const totalMessagesCount = summary?.messages || campaigns.reduce((acc, c) => acc + (c.messages || 0), 0);
 
   const filteredCampaigns = campaigns.filter((c) =>
     c.name.toLowerCase().includes(searchTerm.toLowerCase())
@@ -1083,32 +1093,97 @@ export default function DashboardPage() {
                 </p>
               </div>
 
-              {/* Status de Traqueamento (Ativas / Vendeu / Não Vendeu) */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="px-3.5 py-1.5 rounded-full apple-pill-glass text-xs text-white flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                  <span className="font-bold">{activeCount}</span> Ativas
+              {/* Seletor de Período + Status de Traqueamento */}
+              <div className="flex flex-col items-start md:items-end gap-2.5">
+                <div className="flex flex-wrap items-center gap-1.5 apple-pill-glass p-1 rounded-full text-[11px]">
+                  {(
+                    [
+                      { id: "today", label: "Hoje" },
+                      { id: "last_7d", label: "7 dias" },
+                      { id: "last_30d", label: "30 dias" },
+                      { id: "maximum", label: "Todo período" },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setDatePreset(item.id)}
+                      className={`px-3 py-1 rounded-full font-semibold transition ${
+                        datePreset === item.id
+                          ? "bg-white text-black shadow"
+                          : "text-[#a1a1a6] hover:text-white"
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => loadData(undefined, undefined, true)}
+                    className="p-1.5 rounded-full text-[#a1a1a6] hover:text-white hover:bg-white/10 transition"
+                    title="Forçar atualização na Meta API (cache automático de 3 min para proteger cotas)"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-blue-400" : ""}`} />
+                  </button>
                 </div>
-                <div className="px-3.5 py-1.5 rounded-full apple-pill-glass text-xs text-emerald-300 flex items-center gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                  <span className="font-bold">{soldCount}</span> Vendeu
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="px-3.5 py-1.5 rounded-full apple-pill-glass text-xs text-white flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    <span className="font-bold">{activeCount}</span> Ativas
+                  </div>
+                  <div className="px-3.5 py-1.5 rounded-full apple-pill-glass text-xs text-cyan-300 flex items-center gap-2">
+                    <MessageCircle className="w-3.5 h-3.5 text-cyan-400" />
+                    <span className="font-bold">{totalMessagesCount.toLocaleString("pt-BR")}</span> Mensagens
+                    {msgCampCount > 0 ? <span className="text-[10px] opacity-75">({msgCampCount} camp.)</span> : null}
+                  </div>
+                  <div className="px-3.5 py-1.5 rounded-full apple-pill-glass text-xs text-emerald-300 flex items-center gap-2">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="font-bold">{soldCount}</span> Vendeu
+                  </div>
                 </div>
-                <div className="px-3.5 py-1.5 rounded-full apple-pill-glass text-xs text-rose-300 flex items-center gap-2">
-                  <XCircle className="w-3.5 h-3.5 text-rose-400" />
-                  <span className="font-bold">{notSoldCount}</span> Não Vendeu
-                </div>
-                <button
-                  onClick={() => loadData()}
-                  className="p-2 rounded-full apple-pill-glass text-[#a1a1a6] hover:text-white transition"
-                  title="Atualizar dados da BM"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-blue-400" : ""}`} />
-                </button>
               </div>
             </div>
 
-            {/* 4 CARDS DE TRAQUEAMENTO PURO */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* 6 CARDS DE MÉTRICAS PRINCIPAIS (MENSAGENS, IMPRESSÕES, GASTO, CLIQUES, FATURAMENTO, ROAS) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {/* Mensagens Iniciadas */}
+              <div className="apple-liquid-glass rounded-[24px] p-6 space-y-3 border border-cyan-500/20">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs uppercase tracking-wider text-cyan-300 font-semibold">Mensagens Iniciadas</span>
+                  <div className="w-8 h-8 rounded-full apple-pill-glass flex items-center justify-center">
+                    <MessageCircle className="w-4 h-4 text-cyan-400" />
+                  </div>
+                </div>
+                <div className="text-3xl font-black tracking-tight text-cyan-400">
+                  {summary ? (summary.messages || 0).toLocaleString("pt-BR") : 0}
+                </div>
+                <p className="text-[11px] text-[#a1a1a6]">
+                  Custo/Mensagem:{" "}
+                  <span className="text-white font-semibold">
+                    {summary?.costPerMessage ? formatCurrencyDecimals(summary.costPerMessage) : "R$ 0,00"}
+                  </span>
+                </p>
+              </div>
+
+              {/* Impressões & Alcance */}
+              <div className="apple-liquid-glass rounded-[24px] p-6 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs uppercase tracking-wider text-[#a1a1a6] font-semibold">Impressões</span>
+                  <div className="w-8 h-8 rounded-full apple-pill-glass flex items-center justify-center">
+                    <Eye className="w-4 h-4 text-amber-400" />
+                  </div>
+                </div>
+                <div className="text-3xl font-black tracking-tight text-white">
+                  {summary ? (summary.impressions || 0).toLocaleString("pt-BR") : 0}
+                </div>
+                <p className="text-[11px] text-[#a1a1a6]">
+                  Alcance:{" "}
+                  <span className="text-white font-semibold">{(summary?.reach || 0).toLocaleString("pt-BR")}</span> • CTR:{" "}
+                  <span className="text-amber-300 font-semibold">{(summary?.ctr || 0).toFixed(2)}%</span>
+                </p>
+              </div>
+
               {/* Investimento */}
               <div className="apple-liquid-glass rounded-[24px] p-6 space-y-3">
                 <div className="flex items-center justify-between">
@@ -1121,7 +1196,25 @@ export default function DashboardPage() {
                   {summary ? formatCurrencyDecimals(summary.spend) : "R$ 0,00"}
                 </div>
                 <p className="text-[11px] text-[#a1a1a6]">
-                  CPM: <span className="text-white font-semibold">{formatCurrencyDecimals(summary?.cpm || 0)}</span>
+                  CPM: <span className="text-white font-semibold">{formatCurrencyDecimals(summary?.cpm || 0)}</span> • CPC:{" "}
+                  <span className="text-white font-semibold">{formatCurrencyDecimals(summary?.cpc || 0)}</span>
+                </p>
+              </div>
+
+              {/* Cliques e Leads */}
+              <div className="apple-liquid-glass rounded-[24px] p-6 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs uppercase tracking-wider text-[#a1a1a6] font-semibold">Cliques & Leads</span>
+                  <div className="w-8 h-8 rounded-full apple-pill-glass flex items-center justify-center">
+                    <MousePointer className="w-4 h-4 text-purple-400" />
+                  </div>
+                </div>
+                <div className="text-3xl font-black tracking-tight text-white">
+                  {summary ? summary.clicks.toLocaleString("pt-BR") : 0}
+                </div>
+                <p className="text-[11px] text-[#a1a1a6]">
+                  <span className="text-blue-300 font-bold">{summary?.leads || 0} leads</span> • CPC:{" "}
+                  <span className="text-white font-semibold">{formatCurrencyDecimals(summary?.cpc || 0)}</span>
                 </p>
               </div>
 
@@ -1156,39 +1249,41 @@ export default function DashboardPage() {
                   Retorno por R$ 1,00 gasto
                 </p>
               </div>
-
-              {/* Cliques e Leads */}
-              <div className="apple-liquid-glass rounded-[24px] p-6 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs uppercase tracking-wider text-[#a1a1a6] font-semibold">Leads & Cliques</span>
-                  <div className="w-8 h-8 rounded-full apple-pill-glass flex items-center justify-center">
-                    <MousePointer className="w-4 h-4 text-purple-400" />
-                  </div>
-                </div>
-                <div className="text-3xl font-black tracking-tight text-white">
-                  {summary ? summary.clicks.toLocaleString("pt-BR") : 0}
-                </div>
-                <p className="text-[11px] text-[#a1a1a6]">
-                  <span className="text-blue-300 font-bold">{summary?.leads || 0} leads</span> • CPC: <span className="text-white font-semibold">{formatCurrencyDecimals(summary?.cpc || 0)}</span>
-                </p>
-              </div>
             </div>
 
             {/* GRÁFICO DIÁRIO DE TRAQUEAMENTO */}
             <div className="apple-liquid-glass rounded-[28px] p-7 space-y-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-lg font-bold text-white tracking-tight">Evolução do Investimento vs Faturamento</h2>
-                  <p className="text-xs text-[#a1a1a6]">Acompanhamento dia a dia da conta de anúncios</p>
+                  <h2 className="text-lg font-bold text-white tracking-tight">
+                    {chartMode === "messages"
+                      ? "Evolução Diária: Mensagens & Cliques"
+                      : "Evolução do Investimento vs Faturamento"}
+                  </h2>
+                  <p className="text-xs text-[#a1a1a6]">
+                    Acompanhamento dia a dia (limite seguro de 30 dias • cache 3 min para proteger suas cotas)
+                  </p>
                 </div>
-                <div className="flex items-center gap-4 text-xs font-semibold">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
-                    <span className="text-white">Faturamento</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#f43f5e]"></span>
-                    <span className="text-[#a1a1a6]">Gasto</span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-1 apple-pill-glass p-1 rounded-full text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setChartMode("messages")}
+                      className={`px-3 py-1 rounded-full font-semibold transition ${
+                        chartMode === "messages" ? "bg-white text-black" : "text-[#a1a1a6] hover:text-white"
+                      }`}
+                    >
+                      Mensagens & Cliques
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setChartMode("revenue")}
+                      className={`px-3 py-1 rounded-full font-semibold transition ${
+                        chartMode === "revenue" ? "bg-white text-black" : "text-[#a1a1a6] hover:text-white"
+                      }`}
+                    >
+                      Gasto vs Faturamento
+                    </button>
                   </div>
                 </div>
               </div>
@@ -1205,6 +1300,14 @@ export default function DashboardPage() {
                         <stop offset="0%" stopColor="#f43f5e" stopOpacity={0.25} />
                         <stop offset="100%" stopColor="#f43f5e" stopOpacity={0} />
                       </linearGradient>
+                      <linearGradient id="chartCyan" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#22d3ee" stopOpacity={0.35} />
+                        <stop offset="100%" stopColor="#22d3ee" stopOpacity={0} />
+                      </linearGradient>
+                      <linearGradient id="chartPurple" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#a855f7" stopOpacity={0.25} />
+                        <stop offset="100%" stopColor="#a855f7" stopOpacity={0} />
+                      </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
                     <XAxis dataKey="date" stroke="#888" fontSize={11} tickLine={false} tickFormatter={(val) => val.slice(8, 10)} />
@@ -1217,10 +1320,23 @@ export default function DashboardPage() {
                         borderRadius: "1rem",
                         fontSize: "0.8rem",
                       }}
-                      formatter={(val: any) => formatCurrencyDecimals(Number(val))}
+                      formatter={(val: any, name: any) =>
+                        chartMode === "revenue"
+                          ? [formatCurrencyDecimals(Number(val)), name]
+                          : [Number(val).toLocaleString("pt-BR"), name]
+                      }
                     />
-                    <Area type="monotone" dataKey="revenue" name="Faturamento" stroke="#10b981" strokeWidth={2.5} fillOpacity={1} fill="url(#chartGreen)" />
-                    <Area type="monotone" dataKey="spend" name="Gasto" stroke="#f43f5e" strokeWidth={2} fillOpacity={1} fill="url(#chartRose)" />
+                    {chartMode === "messages" ? (
+                      <>
+                        <Area type="monotone" dataKey="messages" name="Mensagens" stroke="#22d3ee" strokeWidth={2.5} fillOpacity={1} fill="url(#chartCyan)" />
+                        <Area type="monotone" dataKey="clicks" name="Cliques" stroke="#a855f7" strokeWidth={2} fillOpacity={1} fill="url(#chartPurple)" />
+                      </>
+                    ) : (
+                      <>
+                        <Area type="monotone" dataKey="revenue" name="Faturamento" stroke="#10b981" strokeWidth={2.5} fillOpacity={1} fill="url(#chartGreen)" />
+                        <Area type="monotone" dataKey="spend" name="Gasto" stroke="#f43f5e" strokeWidth={2} fillOpacity={1} fill="url(#chartRose)" />
+                      </>
+                    )}
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
@@ -1231,7 +1347,9 @@ export default function DashboardPage() {
               <div className="p-6 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="text-lg font-bold tracking-tight text-white">Traqueamento por Campanha</h2>
-                  <p className="text-xs text-[#a1a1a6]">Status em tempo real: se converteu compras, leads gerados e custo por resultado</p>
+                  <p className="text-xs text-[#a1a1a6]">
+                    Mensagens iniciadas, impressões, alcance, cliques, custo por mensagem e vendas (limite de até 100 campanhas)
+                  </p>
                 </div>
 
                 <div className="relative">
@@ -1250,21 +1368,22 @@ export default function DashboardPage() {
                 <table className="w-full text-left text-xs text-white">
                   <thead className="bg-white/5 text-[11px] uppercase tracking-wider text-[#a1a1a6] border-b border-white/10">
                     <tr>
-                      <th className="py-4 px-6 font-semibold">Campanha</th>
-                      <th className="py-4 px-6 font-semibold">Status</th>
-                      <th className="py-4 px-6 font-semibold text-center">Converteu Vendas?</th>
-                      <th className="py-4 px-6 font-semibold text-right">Investimento</th>
-                      <th className="py-4 px-6 font-semibold text-right">Faturamento</th>
-                      <th className="py-4 px-6 font-semibold text-right">ROAS</th>
-                      <th className="py-4 px-6 font-semibold text-right">Leads / Compras</th>
-                      {user.role === "ADMIN" && <th className="py-4 px-6 font-semibold text-right">Ação</th>}
+                      <th className="py-4 px-5 font-semibold">Campanha</th>
+                      <th className="py-4 px-4 font-semibold">Status</th>
+                      <th className="py-4 px-4 font-semibold text-center">Resultado</th>
+                      <th className="py-4 px-4 font-semibold text-right">Mensagens</th>
+                      <th className="py-4 px-4 font-semibold text-right">Impressões</th>
+                      <th className="py-4 px-4 font-semibold text-right">Cliques</th>
+                      <th className="py-4 px-4 font-semibold text-right">Investimento</th>
+                      <th className="py-4 px-4 font-semibold text-right">Faturamento / ROAS</th>
+                      {user.role === "ADMIN" && <th className="py-4 px-4 font-semibold text-right">Ação</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/5">
                     {filteredCampaigns.map((camp) => (
                       <tr key={camp.id} className="hover:bg-white/[0.04] transition">
-                        <td className="py-4 px-6 font-semibold text-white max-w-xs truncate">{camp.name}</td>
-                        <td className="py-4 px-6">
+                        <td className="py-4 px-5 font-semibold text-white max-w-xs truncate">{camp.name}</td>
+                        <td className="py-4 px-4">
                           <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-semibold border ${
                             camp.status === "ACTIVE"
                               ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
@@ -1274,25 +1393,66 @@ export default function DashboardPage() {
                             {camp.status === "ACTIVE" ? "Ativa" : "Pausada"}
                           </span>
                         </td>
-                        <td className="py-4 px-6 text-center">
+                        <td className="py-4 px-4 text-center">
                           {camp.hasSales ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                              <CheckCircle2 className="w-3 h-3" /> Vendeu
+                              <CheckCircle2 className="w-3 h-3" /> Vendeu ({camp.purchases})
+                            </span>
+                          ) : (camp.messages || 0) > 0 ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                              <MessageCircle className="w-3 h-3" /> {camp.messages} msg
+                            </span>
+                          ) : camp.leads > 0 ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                              <CheckCircle2 className="w-3 h-3" /> {camp.leads} leads
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/20">
-                              <XCircle className="w-3 h-3" /> Não Vendeu
+                              <XCircle className="w-3 h-3" /> Sem conversão
                             </span>
                           )}
                         </td>
-                        <td className="py-4 px-6 text-right font-medium text-white">{formatCurrencyDecimals(camp.spend)}</td>
-                        <td className="py-4 px-6 text-right font-bold text-emerald-400">{formatCurrencyDecimals(camp.revenue)}</td>
-                        <td className="py-4 px-6 text-right font-black text-blue-400">{camp.roas ? `${camp.roas}x` : "-"}</td>
-                        <td className="py-4 px-6 text-right text-white">
-                          {camp.purchases > 0 ? `${camp.purchases} compras` : camp.leads > 0 ? `${camp.leads} leads` : "-"}
+                        <td className="py-4 px-4 text-right">
+                          <div className="font-bold text-cyan-400">
+                            {(camp.messages || 0) > 0 ? camp.messages.toLocaleString("pt-BR") : "-"}
+                          </div>
+                          {(camp.costPerMessage || 0) > 0 && (
+                            <div className="text-[10px] text-[#a1a1a6]">
+                              {formatCurrencyDecimals(camp.costPerMessage)}/msg
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-4 px-4 text-right">
+                          <div className="font-medium text-white">
+                            {(camp.impressions || 0).toLocaleString("pt-BR")}
+                          </div>
+                          <div className="text-[10px] text-[#a1a1a6]">
+                            CTR {(camp.ctr || 0).toFixed(2)}%
+                          </div>
+                        </td>
+                        <td className="py-4 px-4 text-right">
+                          <div className="font-medium text-white">
+                            {(camp.clicks || 0).toLocaleString("pt-BR")}
+                          </div>
+                          {camp.cpc > 0 && (
+                            <div className="text-[10px] text-[#a1a1a6]">
+                              CPC {formatCurrencyDecimals(camp.cpc)}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-4 px-4 text-right font-medium text-white">
+                          {formatCurrencyDecimals(camp.spend)}
+                        </td>
+                        <td className="py-4 px-4 text-right">
+                          <div className="font-bold text-emerald-400">
+                            {camp.revenue > 0 ? formatCurrencyDecimals(camp.revenue) : "-"}
+                          </div>
+                          {camp.roas > 0 && (
+                            <div className="text-[10px] font-bold text-blue-400">{camp.roas}x ROAS</div>
+                          )}
                         </td>
                         {user.role === "ADMIN" && (
-                          <td className="py-4 px-6 text-right">
+                          <td className="py-4 px-4 text-right">
                             <button
                               onClick={() => handleDeleteCampaign(camp.id, camp.name)}
                               title="Remover"
